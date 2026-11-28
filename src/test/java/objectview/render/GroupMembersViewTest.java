@@ -2,10 +2,15 @@ package objectview.render;
 
 import objectview.EdtTests;
 import objectview.ViewableAdapter;
+import objectview.field.FieldPath;
+import objectview.field.FieldProperties;
 import objectview.group.DefaultViewableGroup;
 import objectview.group.GroupNode;
+import objectview.search.MultiSearchBar;
+import objectview.virtual.VirtualizedCardList;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JButton;
 import javax.swing.JPanel;
@@ -14,6 +19,7 @@ import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import java.awt.Component;
 import java.awt.Container;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -61,6 +67,40 @@ class GroupMembersViewTest {
         assertTrue(card.getComponentCount() > 0,
                 "the details disclosure must contain rendered ObjectView fields");
         assertTrue(card.getPreferredSize().height > 0);
+    }
+
+    @Test void captionsOnlyUpdatesTheGroupMembersButNotTheGroupFieldsDisclosure() {
+        EdtTests.onEdt(() -> {
+            Group root = new Group("All");
+            Item first = new Item("Q1");
+            root.addMember(first, false);
+            Group child = root.getOrCreateChild("Second group");
+            Item second = new Item("Q2");
+            child.addMember(second, false);
+            RenderContext context = new RenderContext();
+            GroupView view = new GroupView(root, context);
+            view.showSelectedGroup();
+            GroupMembersView group = find(view, GroupMembersView.class);
+
+            // A group-only window has no separate class search engine.
+            var toggle = findToggle(new MultiSearchBar(List.of(), context), "Top-level captions only");
+            var cards = find(view, VirtualizedCardList.class);
+            assertTrue(hasRenderedField(cards.buildIfNeeded(first), "detail"));
+            assertTrue(toggle.isEnabled());
+            toggle.doClick();
+            assertFalse(hasRenderedField(cards.buildIfNeeded(first), "detail"));
+
+            assertTrue(group.selectGroup(child, true));
+            cards = find(view, VirtualizedCardList.class);
+            assertFalse(hasRenderedField(cards.buildIfNeeded(second), "detail"),
+                    "members shown after the toggle use the same choice");
+            assertTrue(group.groups().setGroupDetailsExpanded(child, true));
+            assertTrue(hasRenderedField(group.groups().groupDetailsComponent(child),
+                    "members"), "explicitly shown group fields stay open");
+
+            toggle.doClick();
+            assertTrue(hasRenderedField(cards.buildIfNeeded(second), "detail"));
+        });
     }
 
     @Test void structuralGroupsCanExposeTheirNestedHierarchyInitially() {
@@ -442,6 +482,20 @@ class GroupMembersViewTest {
         return null;
     }
 
+    private static boolean hasRenderedField(Component component, String field) {
+        if (component instanceof TextBlock block
+                && block.hasMatchingRow(FieldPath.of(field), List.of("Member detail"))) {
+            return true;
+        }
+        if (component instanceof JComponent item
+                && field.equals(item.getClientProperty(FieldProperties.FIELD_NAME_PROPERTY))) {
+            return true;
+        }
+        return component instanceof Container container
+                && java.util.Arrays.stream(container.getComponents())
+                        .anyMatch(child -> hasRenderedField(child, field));
+    }
+
     private static final class Group extends DefaultViewableGroup<Item, Group> {
         private Group(String name) { super(name); }
         @Override protected Group newChild(String name) { return new Group(name); }
@@ -469,6 +523,7 @@ class GroupMembersViewTest {
 
     private static final class Item extends ViewableAdapter {
         private final String id;
+        private final String detail = "Member detail";
         private Item(String id) { this.id = id; }
         @Override public String getIdentifier() { return id; }
         @Override public String getDisplayName() { return id; }

@@ -3,6 +3,7 @@ package objectview.render;
 import objectview.Viewable;
 import objectview.group.ViewableGroup;
 
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JSplitPane;
@@ -32,6 +33,7 @@ public final class GroupMembersView extends JPanel {
     private final List<Runnable> detachNavigation = new ArrayList<>();
     private boolean disposed;
     private Consumer<ViewableGroup<?>> selectionHandler = ignored -> {};
+    private String memberClassCaption;
     /** The group whose member component is installed now. This is deliberately
      * separate from tree selection when showing members requires an explicit action. */
     private ViewableGroup<?> shownGroup;
@@ -66,7 +68,9 @@ public final class GroupMembersView extends JPanel {
         this.showOnSelection = showOnSelection;
         groups = new GroupTreeView(Objects.requireNonNull(root, "root"),
                 Objects.requireNonNull(renderContext, "renderContext"));
-        groups.setShowGroupHandler(this::showGroup);
+        groups.setShowGroupHandler(group -> {
+            if (!showOnSelection || shownGroup != group) showGroup(group);
+        });
         groups.setSelectionHandler(group -> {
             selectionHandler.accept(group);
             if (this.showOnSelection) showGroup(group);
@@ -147,11 +151,7 @@ public final class GroupMembersView extends JPanel {
 
     private void revealMemberGroup(Viewable member, ViewableGroup<?> owner) {
         if (shownGroup != null && shownGroup.getMembers().contains(member)) return;
-        boolean changed = groups.selectedGroup() != owner;
-        groups.selectGroup(owner, false);
-        // A changed selection already invokes showGroup when this host follows
-        // selection. Every other case needs the explicit show exactly once.
-        if (!showOnSelection || !changed) showGroup(owner);
+        selectGroup(owner, true);
     }
 
     /** Post-order makes the first owner a more specific descendant rather than a root
@@ -180,18 +180,37 @@ public final class GroupMembersView extends JPanel {
         groups.setSelectionSetHandler(handler);
     }
 
+    /** Label a pane whose content does not already name the displayed group and member class. */
+    public void showMemberScope(String memberClass) {
+        memberClassCaption = memberClass == null ? "" : memberClass;
+        updateMemberScope();
+    }
+
+    private void updateMemberScope() {
+        if (memberClassCaption == null) return;
+        String caption = shownGroup == null ? "No group selected"
+                : "Members of " + shownGroup.getDisplayName();
+        if (shownGroup != null && !memberClassCaption.isBlank()) {
+            caption += " — " + memberClassCaption;
+        }
+        members.setBorder(BorderFactory.createTitledBorder(caption));
+    }
+
     public void showGroup(ViewableGroup<?> group) {
-        if (disposed || group == null) return;
-        JComponent content = memberView.apply(group);
+        if (disposed) return;
+        JComponent content = group == null ? null : memberView.apply(group);
         shownGroup = group;
         members.removeAll();
         if (content != null) members.add(content, BorderLayout.CENTER);
+        updateMemberScope();
         members.revalidate();
         members.repaint();
     }
 
     public boolean selectGroup(ViewableGroup<?> group, boolean show) {
-        return !disposed && groups.selectGroup(group, show);
+        if (disposed || !groups.selectGroup(group, false)) return false;
+        if (show && (!showOnSelection || shownGroup != group)) showGroup(group);
+        return true;
     }
 
     /** Detach this outline from its render context. The host owns disposal of member content. */

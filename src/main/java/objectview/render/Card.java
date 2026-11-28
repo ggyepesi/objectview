@@ -642,7 +642,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
         // its roots paints the folding header, but only when opening it can reveal a
         // rendered body. A caption-only root is a value, not a door, just like a
         // caption-only nested reference.
-        if (rootRender && renderContext.collapsibleCards()
+        if (rootRender && !suppressTitle && renderContext.collapsibleCards()
                 && level.caption() != null && level.hasBody()) {
             buildCollapsibleRoot();
         } else {

@@ -28,7 +28,11 @@ public class GroupView extends JPanel {
     /** Uses the host's ordinary render context, so fields shown from the group obey the
      * same links, top-level references and navigation as every neighbouring card. */
     public GroupView(ViewableGroup<?> rootGroup, RenderContext renderContext) {
-        this(rootGroup, null, null, null, null, renderContext);
+        this(rootGroup, renderContext, "");
+    }
+
+    public GroupView(ViewableGroup<?> rootGroup, RenderContext renderContext, String memberClass) {
+        this(rootGroup, null, null, null, null, renderContext, memberClass);
     }
 
     /** {@code fieldSchemas}: an instance's own schema; {@code typeSchemas}: a declared
@@ -40,7 +44,8 @@ public class GroupView extends JPanel {
             java.util.function.Function<Viewable, FieldSchema> fieldSchemas,
             java.util.function.Function<String, FieldSchema> typeSchemas) {
         this(rootGroup, fieldConfigurationSample, fieldTypes, fieldSchemas, typeSchemas,
-                new RenderContext());
+                new RenderContext(), fieldConfigurationSample == null
+                        ? "" : fieldConfigurationSample.typeName());
     }
 
     private GroupView(
@@ -49,22 +54,25 @@ public class GroupView extends JPanel {
             FieldTypeSource fieldTypes,
             java.util.function.Function<Viewable, FieldSchema> fieldSchemas,
             java.util.function.Function<String, FieldSchema> typeSchemas,
-            RenderContext renderContext) {
+            RenderContext renderContext, String memberClass) {
         super(new BorderLayout());
         this.fieldConfigurationSample = fieldConfigurationSample;
         this.fieldTypes = fieldTypes;
         if (fieldSchemas != null) renderContext.setFieldSchemaResolver(fieldSchemas);
         if (typeSchemas != null) renderContext.setTypeSchemaResolver(typeSchemas);
-        renderContext.onEmptyFieldsChanged(visible -> {
-            if (activeMemberView != null) {
-                activeMemberView.getVirtualList().rebuildCards();
-            }
-        });
+        renderContext.onEmptyFieldsChanged(visible -> refreshMembers());
+        renderContext.onRootsStartFoldedChanged(this::refreshMembers);
         groupMembersView = new GroupMembersView(
                 rootGroup, group -> memberView(group, renderContext),
-                JSplitPane.HORIZONTAL_SPLIT, false, 0.3, false, renderContext);
+                JSplitPane.HORIZONTAL_SPLIT, false, 0.3, true, renderContext);
+        groupMembersView.showMemberScope(memberClass);
         treeView = groupMembersView.groups();
         add(groupMembersView, BorderLayout.CENTER);
+        showSelectedGroup();
+    }
+
+    private void refreshMembers() {
+        if (activeMemberView != null) activeMemberView.getVirtualList().rebuildCards();
     }
 
     private JComponent memberView(
@@ -100,7 +108,7 @@ public class GroupView extends JPanel {
         showGroupObserver = handler == null ? ignored -> { } : handler;
     }
     public void setSelectionHandler(Consumer<ViewableGroup<?>> handler) {
-        treeView.setSelectionHandler(handler);
+        groupMembersView.setSelectionHandler(handler);
     }
     public JButton addControl(String label, Runnable action) {
         return treeView.addControl(label, action);

@@ -4,6 +4,7 @@ import objectview.Viewable;
 import objectview.field.FieldPath;
 import objectview.field.ResolvedFieldPath;
 import objectview.field.FieldSchema;
+import objectview.group.ViewableGroup;
 import objectview.virtual.VirtualizedCardList;
 import objectview.viewconfig.ViewConfig;
 import org.slf4j.Logger;
@@ -201,7 +202,10 @@ public class RenderContext {
     }
 
     public FieldSchema fieldSchema(Viewable viewable) {
-        return viewable == null ? null : fieldSchemaResolver.apply(viewable);
+        // A group adapter publishes its own fields, including configured producer fields.
+        // The schema of the entity it represents must not replace the group's field shape.
+        return viewable == null || viewable instanceof ViewableGroup<?> ? null
+                : fieldSchemaResolver.apply(viewable);
     }
 
     // Optional per-card header decoration (e.g. an identity chip). Source-agnostic: the card
@@ -720,6 +724,7 @@ public class RenderContext {
     private boolean collapsibleCards = false;
     // Whether a foldable root starts folded to its caption (#407).
     private boolean rootsStartFolded = false;
+    private final List<Runnable> rootDefaultViews = new ArrayList<>();
     private final java.util.List<java.util.function.Consumer<Viewable>> cardToggleHandlers =
             new java.util.ArrayList<>();
     private final java.util.List<java.util.function.Consumer<Viewable>> cardResizeHandlers =
@@ -739,6 +744,11 @@ public class RenderContext {
 
     public boolean rootsStartFolded() {
         return rootsStartFolded;
+    }
+
+    /** Refresh a view whose member cards use the shared root default. */
+    void onRootsStartFoldedChanged(Runnable refresh) {
+        rootDefaultViews.add(refresh);
     }
 
     /** Every captioned root can fold; whether it starts folded is its own config's
@@ -768,7 +778,9 @@ public class RenderContext {
     /**
      * The view-wide default (#407): every captioned root card can fold, and a card whose
      * own config does not say starts open or as captions only by this. Changing it
-     * forgets the open/closed choices already made, so it visibly applies to every card.
+     * forgets every open/closed choice made by hand on the cards, root and nested, so it
+     * visibly applies to every card. A group's details pane is the group tree's own
+     * switch, not a card choice, so it stays as the reader left it.
      */
     public void setRootsStartFolded(boolean folded) {
         collapsibleCards = true;
@@ -776,6 +788,7 @@ public class RenderContext {
         rootsStartFolded = folded;
         referenceExpanded.clear();
         collectionExpanded.clear();
+        List.copyOf(rootDefaultViews).forEach(Runnable::run);
     }
 
     /** Whether {@code key}'s root card is open: the reader's choice, kept in the same

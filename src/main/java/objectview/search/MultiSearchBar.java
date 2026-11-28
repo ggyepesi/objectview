@@ -153,8 +153,8 @@ public class MultiSearchBar extends JPanel {
                 showEmpty = first.viewEditor().emptyFieldsVisibleChoice();
             }
             if (showEmpty == null && viewContext != null) showEmpty = true;
-            Boolean captionsOnly = first == null ? null
-                    : first.viewEditor().rootsFoldedChoice();
+            Boolean captionsOnly = viewContext != null ? Boolean.valueOf(viewContext.rootsStartFolded())
+                    : first == null ? null : first.viewEditor().rootsFoldedChoice();
             showEmptyInAllTabs.setEnabled(showEmpty != null);
             captionsOnlyInAllTabs.setEnabled(captionsOnly != null);
             if (showEmpty != null) showEmptyInAllTabs.setSelected(showEmpty);
@@ -166,6 +166,7 @@ public class MultiSearchBar extends JPanel {
 
     private void applyCaptionsChoice(boolean selected) {
         if (synchronizingAllTabControls) return;
+        if (viewContext != null) viewContext.setRootsStartFolded(selected);
         for (SearchPanel engine : engines) {
             engine.viewEditor().rootsFoldedChoice(selected);
             engine.applyView();
