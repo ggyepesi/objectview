@@ -2,6 +2,7 @@ package objectview.search;
 
 import objectview.EdtTests;
 import objectview.ViewableAdapter;
+import objectview.annotations.Hidden;
 import objectview.demo.MultiView;
 import objectview.group.DefaultViewableGroup;
 import objectview.field.FieldPath;
@@ -11,8 +12,6 @@ import objectview.render.GroupView;
 import objectview.render.GroupTreeView;
 import objectview.render.TextBlock;
 import objectview.view.SearchableView;
-import objectview.viewconfig.ViewConfig;
-import objectview.virtual.VirtualizedCardList;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JCheckBox;
@@ -75,11 +74,14 @@ class EmptyFieldsToggleTest {
         });
     }
 
-    @Test void allTabsToggleRepaintsGroupMembersAndOpenGroupDetailsWithoutASearchEngine() {
+    @Test void allTabsToggleRepaintsGroupMembersAndOpenGroupDetailsWithoutAnOuterSearchEngine() {
         EdtTests.onEdt(() -> {
             Item item = new Item();
             Group root = new Group("Group");
             root.addMember(item, false);
+            Group child = root.getOrCreateChild("Child");
+            Item childItem = new Item("child");
+            child.addMember(childItem, false);
             MultiView multi = new MultiView();
             GroupView group = new GroupView(root, multi.context());
             multi.addSection("Group", group, List.of(item));
@@ -88,27 +90,34 @@ class EmptyFieldsToggleTest {
                     new ActionEvent(group.getTree(), ActionEvent.ACTION_PERFORMED, "showGroup"));
             var outline = (GroupTreeView) group.getMainPanel();
             assertTrue(outline.setGroupDetailsExpanded(root, true));
-            var members = find(group, VirtualizedCardList.class);
-            ViewConfig projection = ViewConfig.leaf();
-            projection.addField("empty", ViewConfig.leaf());
-            projection.addField("populated", ViewConfig.leaf());
-            members.setViewConfigResolver(member -> projection);
-            assertNotNull(field(members.buildIfNeeded(item), "empty"));
-            assertNull(field(members.buildIfNeeded(item), "unselected"));
-            assertNotNull(field(find(outline, Card.class), "children"));
+            var members = find(group, SearchableView.class);
+            assertTrue(members.search().viewEditor().uncheckFieldPath(FieldPath.of("unselected")));
+            members.search().applyView();
+            assertNotNull(field(card(members, item), "empty"));
+            assertNull(field(card(members, item), "unselected"));
+            assertNotNull(field(find(outline, Card.class), "members"));
 
             JCheckBox showEmpty = find(multi);
             assertTrue(showEmpty.isEnabled(), "group-only pages still offer the shared choice");
             showEmpty.doClick();
 
-            assertNull(field(members.buildIfNeeded(item), "empty"));
-            assertNull(field(find(outline, Card.class), "children"));
-            assertNotNull(field(members.buildIfNeeded(item), "populated"));
-            assertNull(field(members.buildIfNeeded(item), "unselected"),
+            assertNull(field(card(members, item), "empty"));
+            assertNotNull(field(card(members, item), "populated"));
+            assertNull(field(card(members, item), "unselected"),
                     "refreshing member cards must keep their field selection");
 
+            group.getTree().setSelectionRow(1);
+            assertTrue(outline.setGroupDetailsExpanded(child, true));
+            var childMembers = find(group, SearchableView.class);
+            assertNull(field(card(childMembers, childItem), "empty"),
+                    "a newly shown group inherits the current empty-field choice");
+            assertNull(field(card(childMembers, childItem), "unselected"),
+                    "switching groups must keep the member view's field selection");
+            assertNull(field(find(outline, Card.class), "children"));
+
             showEmpty.doClick();
-            assertNotNull(field(members.buildIfNeeded(item), "empty"));
+            assertNotNull(field(card(childMembers, childItem), "empty"));
+            assertNull(field(card(childMembers, childItem), "unselected"));
             assertNotNull(field(find(outline, Card.class), "children"));
         });
     }
@@ -186,12 +195,15 @@ class EmptyFieldsToggleTest {
     }
 
     private static final class Item extends ViewableAdapter {
+        @Hidden private final String id;
         @SuppressWarnings("unused") private final String note = "   ";
         @SuppressWarnings("unused") private final List<String> values = List.of(" ");
         @SuppressWarnings("unused") private final List<String> empty = List.of();
         @SuppressWarnings("unused") private final List<String> populated = List.of("present");
         @SuppressWarnings("unused") private final List<String> unselected = List.of("not selected");
-        @Override public String getIdentifier() { return "item"; }
-        @Override public String getDisplayName() { return "item"; }
+        private Item() { this("item"); }
+        private Item(String id) { this.id = id; }
+        @Override public String getIdentifier() { return id; }
+        @Override public String getDisplayName() { return id; }
     }
 }

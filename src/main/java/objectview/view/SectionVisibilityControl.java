@@ -36,6 +36,7 @@ public final class SectionVisibilityControl extends JPanel {
     private final String noun;
     private final List<Option> options;
     private final Set<String> selected = new LinkedHashSet<>();
+    private Set<String> shownInWindows = Set.of();
     private final Consumer<Set<String>> listener;
     private final JButton chooser = new JButton();
 
@@ -54,6 +55,11 @@ public final class SectionVisibilityControl extends JPanel {
 
     public Set<String> selectedKeys() {
         return Set.copyOf(selected);
+    }
+
+    /** Detached sections are still shown; their window is where they can be returned. */
+    public void showInWindows(Collection<String> keys) {
+        shownInWindows = Set.copyOf(keys);
     }
 
     /** Reconciles an externally retained choice without reporting a user action. */
@@ -76,8 +82,11 @@ public final class SectionVisibilityControl extends JPanel {
         choices.setLayout(new BoxLayout(choices, BoxLayout.Y_AXIS));
         if (options.isEmpty()) choices.add(new JLabel("No sections."));
         for (Option option : options) {
-            JCheckBox item = new JCheckBox(
-                    option.label(), selected.contains(option.key()));
+            boolean inWindow = shownInWindows.contains(option.key());
+            JCheckBox item = new JCheckBox(option.label() + (inWindow ? " — in window" : ""),
+                    selected.contains(option.key()));
+            item.setEnabled(!inWindow);
+            if (inWindow) item.setToolTipText("Use Back to panel in its window to return this section.");
             item.addActionListener(ignored -> {
                 if (item.isSelected()) pending.add(option.key());
                 else pending.remove(option.key());
@@ -105,6 +114,7 @@ public final class SectionVisibilityControl extends JPanel {
         ok.addActionListener(ignored -> {
             selected.clear();
             selected.addAll(pending);
+            selected.addAll(shownInWindows);
             changed();
             menu.setVisible(false);
         });

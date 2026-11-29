@@ -13,9 +13,33 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SectionVisibilityControlTest {
+
+    @Test void aDetachedClassStaysCheckedButCannotBeHiddenThroughTheChooser() {
+        EdtTests.onEdt(() -> {
+            var control = new SectionVisibilityControl("Classes",
+                    List.of(new SectionVisibilityControl.Option("Star", "Star (1)"),
+                            new SectionVisibilityControl.Option("Moon", "Moon (2)")),
+                    Set.of("Star", "Moon"), ignored -> { });
+            control.showInWindows(Set.of("Moon"));
+            var popup = control.popup();
+            var inWindow = find(popup, JCheckBox.class, "Moon (2) — in window");
+            assertTrue(inWindow.isSelected());
+            assertFalse(inWindow.isEnabled());
+            find(popup, JCheckBox.class, "Star (1)").doClick();
+            inWindow.doClick();
+            find(popup, JButton.class, "OK").doClick();
+            assertEquals(Set.of("Moon"), control.selectedKeys());
+            control.showInWindows(Set.of());
+            var returned = find(control.popup(), JCheckBox.class, "Moon (2)");
+            assertTrue(returned.isEnabled());
+            assertTrue(returned.isSelected());
+        });
+    }
 
     @Test void checkboxEditsStayPendingUntilOkAndCancelDiscardsThem() {
         EdtTests.onEdt(() -> {

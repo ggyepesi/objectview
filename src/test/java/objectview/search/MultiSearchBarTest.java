@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -82,6 +83,53 @@ class MultiSearchBarTest {
         assertEquals("PositionReplacementExpansion", tabs.getTitleAt(0));
         assertEquals("OfficeHolding", tabs.getTitleAt(1));
         assertFalse(tabs.isVisible(), "hit navigation stays out of the way before a search");
+    }
+
+    @Test void movingTheEngineKeepsSeparateWindowAndDockSearches() {
+        AtomicReference<MultiSearchBar> docked = new AtomicReference<>();
+        AtomicReference<MultiSearchBar> floating = new AtomicReference<>();
+        AtomicReference<SearchPanel> dockedEngine = new AtomicReference<>();
+        AtomicReference<SearchPanel> movedEngine = new AtomicReference<>();
+        EdtTests.onEdt(() -> {
+            dockedEngine.set(SearchableView.builder(List.of(new DynamicGraphRecord()))
+                    .coordinated(true).build().search());
+            movedEngine.set(SearchableView.builder(List.of(new DynamicGraphRecord() {
+                @Override public String getDisplayName() { return "floating answer"; }
+            })).coordinated(true).build().search());
+            docked.set(new MultiSearchBar(List.of(dockedEngine.get(), movedEngine.get())));
+            floating.set(new MultiSearchBar(List.of()));
+            queryField(docked.get()).setText("accepted office");
+            docked.get().moveEngines(List.of(dockedEngine.get()));
+            floating.get().startFrom(docked.get());
+            floating.get().moveEngines(List.of(movedEngine.get()));
+            assertSame(movedEngine.get(), floating.get().hitNavigationTabs().getComponentAt(0));
+            queryField(floating.get()).setText("floating answer");
+        });
+        EdtTests.awaitOnEdt(() -> movedEngine.get().hasSearchHits(), SETTLE, "the floating engine finds its own value");
+        EdtTests.onEdt(() -> {
+            assertEquals("accepted office", queryField(docked.get()).getText());
+            assertTrue(dockedEngine.get().hasSearchHits());
+            assertSame(dockedEngine.get(), docked.get().hitNavigationTabs().getComponentAt(0));
+
+            queryField(docked.get()).setText("no results");
+        });
+        EdtTests.awaitOnEdt(() -> !dockedEngine.get().hasSearchHits(), SETTLE, "the docked engine updates alone");
+        EdtTests.onEdt(() -> {
+            assertTrue(movedEngine.get().hasSearchHits(), "docked search cannot change floating hits");
+            floating.get().moveEngines(List.of());
+            docked.get().moveEngines(List.of(dockedEngine.get(), movedEngine.get()));
+            assertEquals(0, floating.get().hitNavigationTabs().getTabCount());
+            assertSame(movedEngine.get(), docked.get().hitNavigationTabs().getComponentAt(1));
+            assertEquals("no results", movedEngine.get().searchText(), "the docked query applies on return");
+        });
+    }
+
+    private static JTextField queryField(MultiSearchBar bar) {
+        return allComponents(bar).stream().filter(JTextField.class::isInstance)
+                .map(JTextField.class::cast)
+                .filter(field -> field.getBorder() instanceof javax.swing.border.TitledBorder border
+                        && "Search".equals(border.getTitle()))
+                .findFirst().orElseThrow();
     }
 
     @Test void everyAllTabsControlIsVisibleOnItsOwnSharedToolbarRow() {

@@ -18,6 +18,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
@@ -49,8 +50,9 @@ public class MultiView extends JPanel {
     private final RenderContext context = new RenderContext();
     private final List<Section> sections = new ArrayList<>();
     private final List<SearchableView> sectionViews = new ArrayList<>();
-    private final List<JComponent> sectionBodies = new ArrayList<>();
+    private final List<SectionHost> sectionHosts = new ArrayList<>();
     private final List<SearchPanel> sectionEngines = new ArrayList<>();
+    private final Set<Integer> inWindows = new LinkedHashSet<>();
     private final JPanel center = new JPanel(new BorderLayout());
     private final JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
     private final SectionPages pages = new SectionPages();
@@ -68,6 +70,19 @@ public class MultiView extends JPanel {
     public MultiView() {
         super(new BorderLayout());
         context.setInPlaceNavigation(true);
+    }
+
+    /** Lets an application host a section in another window, without owning its contents. */
+    public record SectionHost(JComponent component, BooleanSupplier revealWindow, Runnable dock) { }
+
+    protected SectionHost hostSection(String title, JComponent body, JComponent dockControls,
+                                      JComponent windowControls, Consumer<Boolean> moved) {
+        if (dockControls != null) {
+            JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+            row.add(dockControls);
+            body.add(row, BorderLayout.NORTH);
+        }
+        return new SectionHost(body, () -> false, () -> { });
     }
 
     /** The shared context, e.g. to pre-register extra objects. */
@@ -252,16 +267,22 @@ public class MultiView extends JPanel {
         List<SearchPanel> engines = new ArrayList<>();
         for (Section s : sections) {
             JComponent body = buildSection(s, columnsPerView, engines);
-            sectionBodies.add(body);
             SearchableView view = sectionViews.get(sectionViews.size() - 1);
             SearchPanel engine = view == null ? null : view.search();
             int index = sectionEngines.size();
             if (engine != null) {
-                engine.onHitNavigation(() -> pages.show(pages.bySection.get(index)));
+                engine.onHitNavigation(() -> pages.reveal(index));
                 engine.addPropertyChangeListener(SearchPanel.HAS_SEARCH_HITS,
                         event -> pages.markHits(pages.bySection.get(index)));
             }
             sectionEngines.add(engine);
+            FloatingControls windowControls = new FloatingControls();
+            SectionHost host = hostSection(s.title(), body,
+                    sections.size() > 1 ? closeSectionControl(s.key(), s.title()) : null,
+                    windowControls, detached -> sectionMoved(index, windowControls, detached));
+            host.component().setBorder(body.getBorder());
+            if (host.component() != body) body.setBorder(null);
+            sectionHosts.add(host);
         }
 
         for (int index = 0; index < sections.size(); index++) {
@@ -333,16 +354,16 @@ public class MultiView extends JPanel {
         if (selected != null) selected.stream().filter(available::contains).forEach(next::add);
         requestedVisibleSections = new LinkedHashSet<>(next);
         visibleSections = java.util.Collections.unmodifiableSet(new LinkedHashSet<>(next));
+        for (int index : List.copyOf(inWindows)) {
+            if (!next.contains(sections.get(index).key())) sectionHosts.get(index).dock().run();
+        }
 
         List<Viewable> visibleObjects = new ArrayList<>();
         List<Viewable> hiddenObjects = new ArrayList<>();
-        List<SearchPanel> visibleEngines = new ArrayList<>();
         for (int index = 0; index < sections.size(); index++) {
             Section section = sections.get(index);
             if (next.contains(section.key())) {
                 visibleObjects.addAll(section.objects());
-                SearchPanel engine = sectionEngines.get(index);
-                if (engine != null) visibleEngines.add(engine);
             } else {
                 hiddenObjects.addAll(section.objects());
             }
@@ -350,8 +371,8 @@ public class MultiView extends JPanel {
 
         context.deselect(hiddenObjects);
         context.setSelectionOrder(visibleObjects);
-        searchBar.showEngines(visibleEngines);
-        searchBar.setVisible(!next.isEmpty());
+        searchBar.showEngines(dockedEngines());
+        updateDockedSearchVisibility();
         if (visibilityControl != null) {
             visibilityControl.selectWithoutNotification(next);
         }
@@ -360,15 +381,70 @@ public class MultiView extends JPanel {
         if (notify) visibilityListener.accept(visibleSections);
     }
 
+    private List<SearchPanel> dockedEngines() {
+        List<SearchPanel> engines = new ArrayList<>();
+        for (int index = 0; index < sections.size(); index++) {
+            SearchPanel engine = sectionEngines.get(index);
+            if (engine != null && !inWindows.contains(index)
+                    && visibleSections.contains(sections.get(index).key())) engines.add(engine);
+        }
+        return engines;
+    }
+
+    private void sectionMoved(int index, FloatingControls header, boolean detached) {
+        SearchPanel engine = sectionEngines.get(index);
+        if (detached) {
+            inWindows.add(index);
+            searchBar.moveEngines(dockedEngines());
+            header.receive(engine);
+        } else {
+            inWindows.remove(index);
+            header.release();
+            searchBar.moveEngines(dockedEngines());
+        }
+        if (visibilityControl != null) {
+            visibilityControl.showInWindows(inWindows.stream().map(i -> sections.get(i).key()).toList());
+        }
+        updateDockedSearchVisibility();
+        pages.markHits(pages.bySection.get(index));
+    }
+
+    private void updateDockedSearchVisibility() {
+        searchBar.setVisible(visibleSections.size() > inWindows.size());
+    }
+
+    private final class FloatingControls extends JPanel {
+        private MultiSearchBar search;
+
+        private FloatingControls() { super(new BorderLayout()); }
+
+        private void receive(SearchPanel engine) {
+            if (getComponentCount() == 0) {
+                JPanel navigation = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+                navigation.add(new JButton(context.backAction()));
+                add(navigation, BorderLayout.NORTH);
+                if (engine != null) {
+                    search = new MultiSearchBar(List.of());
+                    add(search, BorderLayout.CENTER);
+                }
+            }
+            if (search != null) {
+                search.startFrom(searchBar);
+                search.moveEngines(List.of(engine));
+            }
+        }
+
+        private void release() {
+            if (search != null) search.moveEngines(List.of());
+        }
+    }
+
     private JComponent buildSection(
             Section s, int columns, List<SearchPanel> engines) {
         if (s.customBody() != null) {
             sectionViews.add(null);
             JPanel body = new JPanel(new BorderLayout(4, 4));
             body.setBorder(BorderFactory.createTitledBorder(s.title()));
-            if (sections.size() > 1) {
-                body.add(closeSectionControl(s.key(), s.title()), BorderLayout.NORTH);
-            }
             body.add(s.customBody().get(), BorderLayout.CENTER);
             return body;
         }
@@ -391,9 +467,6 @@ public class MultiView extends JPanel {
         // its own total in place instead of only in the window caption.
         body.setBorder(BorderFactory.createTitledBorder(
                 s.title() + "  (" + s.objects().size() + ")"));
-        if (sections.size() > 1) {
-            body.add(closeSectionControl(s.key(), s.title()), BorderLayout.NORTH);
-        }
 
         if (!s.objects().isEmpty()) {
             // A per-section search engine in coordinated mode: its own input +
@@ -413,9 +486,7 @@ public class MultiView extends JPanel {
         close.getAccessibleContext().setAccessibleName("Hide " + title);
         close.setMargin(new Insets(0, 6, 0, 6));
         close.addActionListener(ignored -> hideSection(key));
-        JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
-        row.add(close);
-        return row;
+        return close;
     }
 
     private void hideSection(String key) {
@@ -469,7 +540,8 @@ public class MultiView extends JPanel {
 
     /** Keeps the sections on each tab visible side by side. */
     private JComponent layout(List<Integer> indices) {
-        List<JComponent> bodies = indices.stream().map(sectionBodies::get).toList();
+        List<JComponent> bodies = indices.stream().map(sectionHosts::get)
+                .map(SectionHost::component).toList();
         if (bodies.isEmpty()) {
             return new JPanel();
         }
@@ -518,12 +590,12 @@ public class MultiView extends JPanel {
 
         private final class SectionRoute implements Runnable {
             private final int firstSection;
-            private Page visiblePage;
+            private Integer visibleSection;
 
             private SectionRoute(int firstSection) { this.firstSection = firstSection; }
 
             @Override public void run() {
-                if (visiblePage == null) {
+                if (visibleSection == null) {
                     String key = sections.get(firstSection).key();
                     if (!visibleSections.contains(key)) {
                         Set<String> next = new LinkedHashSet<>(visibleSections);
@@ -531,7 +603,7 @@ public class MultiView extends JPanel {
                         applyVisibleSections(next, true);
                     }
                 }
-                show(visiblePage);
+                if (visibleSection != null) reveal(visibleSection);
             }
         }
 
@@ -548,7 +620,7 @@ public class MultiView extends JPanel {
             tabs.removeAll();
             ordered.clear();
             bySection.clear();
-            routes.values().forEach(route -> route.visiblePage = null);
+            routes.values().forEach(route -> route.visibleSection = null);
             List<Integer> current = new ArrayList<>();
             int usedColumns = 0;
             for (int i = 0; i < sections.size(); i++) {
@@ -603,7 +675,7 @@ public class MultiView extends JPanel {
 
         private void addOwner(Viewable value, int index) {
             SectionRoute route = routes.get(value);
-            if (route != null && route.visiblePage == null) route.visiblePage = bySection.get(index);
+            if (route != null && route.visibleSection == null) route.visibleSection = index;
         }
 
         private Page selectedPage() {
@@ -626,9 +698,16 @@ public class MultiView extends JPanel {
             }
         }
 
+        private void reveal(int index) {
+            if (!sectionHosts.get(index).revealWindow().getAsBoolean()) {
+                show(bySection.get(index));
+            }
+        }
+
         private void markHits(Page page) {
             if (page == null) return;
-            boolean found = page.sections().stream().map(sectionEngines::get)
+            boolean found = page.sections().stream().filter(index -> !inWindows.contains(index))
+                    .map(sectionEngines::get)
                     .filter(java.util.Objects::nonNull).anyMatch(SearchPanel::hasSearchHits);
             SearchTabMarker.mark(tabs, page.body(), found);
         }

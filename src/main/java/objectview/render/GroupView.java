@@ -3,6 +3,8 @@ package objectview.render;
 import objectview.Viewable;
 import objectview.group.ViewableGroup;
 import objectview.field.FieldSchema;
+import objectview.search.SearchPanel;
+import objectview.view.SearchableView;
 import objectview.viewconfig.FieldTypeSource;
 
 import javax.swing.*;
@@ -19,7 +21,11 @@ public class GroupView extends JPanel {
     private final Viewable fieldConfigurationSample;
     private final FieldTypeSource fieldTypes;
     private Consumer<ViewableGroup<?>> showGroupObserver = ignored -> { };
-    private CardListView activeMemberView;
+    private SearchableView activeMemberView;
+    private SearchPanel.ConfigState memberConfig;
+    private String memberQuery = "";
+    private boolean membersSorted;
+    private boolean memberSearchExpanded;
 
     public GroupView(ViewableGroup<?> rootGroup) {
         this(rootGroup, new RenderContext());
@@ -60,8 +66,14 @@ public class GroupView extends JPanel {
         this.fieldTypes = fieldTypes;
         if (fieldSchemas != null) renderContext.setFieldSchemaResolver(fieldSchemas);
         if (typeSchemas != null) renderContext.setTypeSchemaResolver(typeSchemas);
-        renderContext.onEmptyFieldsChanged(visible -> refreshMembers());
-        renderContext.onRootsStartFoldedChanged(this::refreshMembers);
+        renderContext.setInPlaceNavigation(true);
+        renderContext.onRootsStartFoldedChanged(() -> {
+            if (activeMemberView != null) {
+                SearchPanel search = activeMemberView.search();
+                search.viewEditor().rootsFoldedChoice(renderContext.rootsStartFolded());
+                search.applyView();
+            }
+        });
         groupMembersView = new GroupMembersView(
                 rootGroup, group -> memberView(group, renderContext),
                 JSplitPane.HORIZONTAL_SPLIT, false, 0.3, true, renderContext);
@@ -71,28 +83,32 @@ public class GroupView extends JPanel {
         showSelectedGroup();
     }
 
-    private void refreshMembers() {
-        if (activeMemberView != null) activeMemberView.getVirtualList().rebuildCards();
-    }
-
     private JComponent memberView(
             ViewableGroup<?> group, RenderContext renderContext) {
         showGroupObserver.accept(group);
         if (activeMemberView != null) {
+            memberConfig = activeMemberView.configState();
+            memberQuery = activeMemberView.searchText();
+            membersSorted = activeMemberView.sorted();
+            memberSearchExpanded = activeMemberView.controlsExpanded();
             activeMemberView.dispose();
             activeMemberView = null;
         }
         if (group == null || group.getMembers().isEmpty()) {
             return new JLabel("  This group has no instances.");
         }
-        CardListView view = new CardListView();
-        view.setFieldConfiguration(fieldConfigurationSample, fieldTypes);
-        view.setRenderContext(renderContext);
-        view.setInPlaceNavigation(true);
-        for (Viewable member : group.getMembers()) view.addViewable(member);
-        view.createCardsPanel(2);
-        activeMemberView = view;
-        return view.getCardsScrollPane();
+        activeMemberView = SearchableView.builder(group.getMembers())
+                .sample(fieldConfigurationSample)
+                .fieldTypes(fieldTypes)
+                .renderContext(renderContext)
+                .columns(2)
+                .configState(memberConfig)
+                .controlsExpanded(memberSearchExpanded)
+                .build();
+        if (!memberQuery.isBlank() || membersSorted) {
+            activeMemberView.restoreInteraction(memberQuery, membersSorted);
+        }
+        return activeMemberView;
     }
 
     public JPanel getMainPanel() { return treeView; }

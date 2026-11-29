@@ -40,6 +40,7 @@ public class MultiSearchBar extends JPanel {
     private boolean synchronizingAllTabControls;
     private final RenderContext viewContext;
     private final JPanel searchToolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+    private JDialog configDialog;
 
     public MultiSearchBar(List<SearchPanel> engines) {
         this(engines, null);
@@ -53,12 +54,12 @@ public class MultiSearchBar extends JPanel {
         debounce = new javax.swing.Timer(150, e -> runSearch());
         debounce.setRepeats(false);
         field.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { debounce.restart(); }
-            @Override public void removeUpdate(DocumentEvent e) { debounce.restart(); }
-            @Override public void changedUpdate(DocumentEvent e) { debounce.restart(); }
+            @Override public void insertUpdate(DocumentEvent e) { queryChanged(); }
+            @Override public void removeUpdate(DocumentEvent e) { queryChanged(); }
+            @Override public void changedUpdate(DocumentEvent e) { queryChanged(); }
         });
 
-        fieldHighlight.addActionListener(e -> {
+        fieldHighlight.addItemListener(e -> {
             for (SearchPanel eng : this.engines) {
                 eng.setFieldHighlight(fieldHighlight.isSelected());
             }
@@ -113,6 +114,16 @@ public class MultiSearchBar extends JPanel {
         showEngines(engines);
     }
 
+    private void queryChanged() {
+        if (!engines.isEmpty()) debounce.restart();
+    }
+
+    /** Carries the current reading state into another host without linking the controls. */
+    public void startFrom(MultiSearchBar previousHost) {
+        field.setText(previousHost.field.getText());
+        fieldHighlight.setSelected(previousHost.fieldHighlight.isSelected());
+    }
+
     /**
      * Replaces the class sections coordinated by this bar without replacing the bar.
      * MultiView uses this when the reader hides or shows a section: the query text and
@@ -120,11 +131,25 @@ public class MultiSearchBar extends JPanel {
      * and configuration tabs.
      */
     public void showEngines(List<SearchPanel> visible) {
+        bindEngines(visible, false);
+    }
+
+    /** Reparents live hit navigators without clearing their query or navigation state. */
+    public void moveEngines(List<SearchPanel> visible) {
+        bindEngines(visible, true);
+    }
+
+    private void bindEngines(List<SearchPanel> visible, boolean moving) {
         List<SearchPanel> next = visible == null ? List.of() : List.copyOf(visible);
+        if (!engines.equals(next) && configDialog != null) configDialog.dispose();
+        SearchPanel selected = hitNavigationTabs.getSelectedComponent() instanceof SearchPanel engine
+                ? engine : null;
         unbindHitMarkers.forEach(Runnable::run);
         unbindHitMarkers.clear();
-        for (SearchPanel engine : engines) {
-            if (!next.contains(engine)) engine.runCoordinatedSearch("");
+        if (!moving) {
+            for (SearchPanel engine : engines) {
+                if (!next.contains(engine)) engine.runCoordinatedSearch("");
+            }
         }
         engines.clear();
         engines.addAll(next);
@@ -138,7 +163,13 @@ public class MultiSearchBar extends JPanel {
             hitNavigationTabs.addTab(engine.sectionTypeName(), engine);
             unbindHitMarkers.add(SearchTabMarker.follow(hitNavigationTabs, engine, engine));
         }
-        runSearch();
+        if (selected != null && next.contains(selected)) hitNavigationTabs.setSelectedComponent(selected);
+        if (moving) {
+            engines.forEach(engine -> engine.syncCoordinatedQuery(field.getText()));
+            updateHitNavigationVisibility();
+        } else {
+            runSearch();
+        }
         revalidate();
         repaint();
     }
@@ -189,13 +220,17 @@ public class MultiSearchBar extends JPanel {
     }
 
     private void runSearch() {
+        updateHitNavigationVisibility();
+        for (SearchPanel e : engines) {
+            e.runCoordinatedSearch(field.getText());
+        }
+        revalidate();
+    }
+
+    private void updateHitNavigationVisibility() {
         String query = field.getText();
         hitNavigationTabs.setVisible(!engines.isEmpty()
                 && query != null && !query.isBlank());
-        for (SearchPanel e : engines) {
-            e.runCoordinatedSearch(query);
-        }
-        revalidate();
     }
 
     JTabbedPane hitNavigationTabs() {
@@ -215,14 +250,18 @@ public class MultiSearchBar extends JPanel {
                             Function<SearchPanel, JComponent> editor,
                             Consumer<SearchPanel> onApply,
                             boolean sortConfiguration) {
+        if (configDialog != null) configDialog.dispose();
+        List<SearchPanel> sections = List.copyOf(engines);
         JTabbedPane tabs = new JTabbedPane();
-        for (SearchPanel e : engines) {
+        for (SearchPanel e : sections) {
             tabs.addTab(e.sectionTypeName(), editor.apply(e));
         }
 
         JDialog dialog = new JDialog(
                 SwingUtilities.getWindowAncestor(this), title,
                 Dialog.ModalityType.MODELESS);
+        configDialog = dialog;
+        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         JButton apply = new JButton();
         JLabel state = new JLabel(" ");
         Runnable labelApply = () -> {
@@ -230,9 +269,9 @@ public class MultiSearchBar extends JPanel {
             apply.setText(selected < 0 ? "Apply"
                     : "Apply to " + tabs.getTitleAt(selected));
             apply.setEnabled(selected >= 0 && (!sortConfiguration
-                    || engines.get(selected).hasUnappliedSortConfiguration()));
+                    || sections.get(selected).hasUnappliedSortConfiguration()));
             if (sortConfiguration && selected >= 0) {
-                state.setText(engines.get(selected).isSortedByCurrentSortConfiguration()
+                state.setText(sections.get(selected).isSortedByCurrentSortConfiguration()
                                 ? "Instances are sorted by this configuration."
                                 : "This configuration has not been applied.");
             }
@@ -240,13 +279,13 @@ public class MultiSearchBar extends JPanel {
         labelApply.run();
         tabs.addChangeListener(e -> labelApply.run());
         if (sortConfiguration) {
-            engines.forEach(engine -> engine.setSortConfigurationListener(labelApply));
+            sections.forEach(engine -> engine.setSortConfigurationListener(labelApply));
         }
         apply.addActionListener(a -> {
             int selected = tabs.getSelectedIndex();
-            if (selected < 0 || selected >= engines.size()) return;
+            if (selected < 0 || selected >= sections.size()) return;
             if (!sortConfiguration) {
-                applySelected(tabs, engines, onApply);
+                applySelected(tabs, sections, onApply);
                 synchronizeAllTabControls();
                 return;
             }
@@ -257,7 +296,7 @@ public class MultiSearchBar extends JPanel {
             // sorter starts; the button remains disabled until it finishes.
             javax.swing.Timer start = new javax.swing.Timer(50, ignored -> {
                 try {
-                    applySelected(tabs, engines, onApply);
+                    applySelected(tabs, sections, onApply);
                 } finally {
                     labelApply.run();
                 }

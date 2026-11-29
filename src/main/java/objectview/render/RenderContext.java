@@ -317,6 +317,10 @@ public class RenderContext {
             if (viewport == null && location.isEmpty() && !origin.isShowing()) return false;
             for (TabLocation tab : location) tab.tabs().setSelectedComponent(tab.page());
             if (viewport != null) viewport.setViewPosition(position);
+            Window host = SwingUtilities.getWindowAncestor(viewport == null ? origin : viewport);
+            if (host != null && host.isShowing() && !host.isActive()) {
+                objectview.utils.swing.SwingWindowActivation.showAndFocus(host);
+            }
             if (origin.isShowing()) origin.requestFocusInWindow();
             return true;
         }

@@ -1194,6 +1194,11 @@ public class SearchPanel extends JPanel
         if (getParent() != null) getParent().revalidate();
     }
 
+    /** Moving to a different search bar does not restart an unchanged search. */
+    void syncCoordinatedQuery(String query) {
+        if (!searchField.getText().equals(query)) runCoordinatedSearch(query);
+    }
+
     /** Bound property for hosts that mark the tabs containing search matches. */
     public static final String HAS_SEARCH_HITS = "hasSearchHits";
     private boolean hasSearchHits;
