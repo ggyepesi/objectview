@@ -105,7 +105,7 @@ public class GroupTreeView extends JPanel {
         tree = new JTree(new DefaultTreeModel(fullRoot));
         tree.setRootVisible(true);
         tree.setShowsRootHandles(true);
-        tree.setToggleClickCount(1);
+        tree.setToggleClickCount(0); // Keep caption selection separate from the disclosure arrow.
         tree.addTreeWillExpandListener(new TreeWillExpandListener() {
             @Override public void treeWillExpand(TreeExpansionEvent event) {
                 var node = (OutlineNode) event.getPath().getLastPathComponent();

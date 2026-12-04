@@ -16,11 +16,14 @@ import javax.swing.JButton;
 import javax.swing.JPanel;
 import javax.swing.JSplitPane;
 import javax.swing.JTextField;
+import javax.swing.JTree;
 import javax.swing.JToggleButton;
+import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreePath;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.MouseEvent;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -72,6 +75,55 @@ class GroupMembersViewTest {
         assertTrue(card.getComponentCount() > 0,
                 "the details disclosure must contain rendered ObjectView fields");
         assertTrue(card.getPreferredSize().height > 0);
+    }
+
+    @Test void clickingACaptionSelectsTheGroupAndOnlyTheArrowTogglesItsBranch() {
+        EdtTests.onEdt(() -> {
+            Group root = new Group("All");
+            Group branch = root.getOrCreateChild("Felidae");
+            branch.getOrCreateChild("Pantherinae");
+            Group sibling = root.getOrCreateChild("Other family");
+            var shown = new AtomicReference<String>();
+            var view = new GroupMembersView(root, group -> {
+                shown.set(group.getDisplayName());
+                return new JLabel(group.getDisplayName());
+            }, JSplitPane.HORIZONTAL_SPLIT, false, 0.3, true);
+            var outline = view.groups();
+            var tree = outline.getTree();
+            var ui = new BasicTreeUI() {
+                @Override protected boolean isToggleSelectionEvent(MouseEvent event) {
+                    // This test uses plain clicks and can also run without a screen toolkit.
+                    return false;
+                }
+            };
+            tree.setUI(ui);
+            tree.setSize(300, 240);
+            assertTrue(outline.setGroupExpanded(branch, true));
+
+            var row = tree.getRowBounds(1);
+            int y = row.y + row.height / 2;
+            click(tree, row.x + 2, y, 1);
+            assertEquals(branch, outline.selectedGroup());
+            assertEquals("Felidae", shown.get());
+            assertTrue(outline.isGroupExpanded(branch));
+            click(tree, row.x + 2, y, 2);
+            assertTrue(outline.isGroupExpanded(branch));
+
+            assertTrue(view.selectGroup(sibling, false));
+            int arrowX = row.x - ui.getRightChildIndent() + 1;
+            click(tree, arrowX, y, 1);
+            assertFalse(outline.isGroupExpanded(branch));
+            assertEquals(sibling, outline.selectedGroup());
+            assertEquals("Other family", shown.get());
+            click(tree, arrowX, y, 1);
+            assertTrue(outline.isGroupExpanded(branch));
+        });
+    }
+
+    private static void click(JTree tree, int x, int y, int count) {
+        for (int id : List.of(MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED)) {
+            tree.dispatchEvent(new MouseEvent(tree, id, 0, 0, x, y, count, false, MouseEvent.BUTTON1));
+        }
     }
 
     @Test void captionsOnlyUpdatesTheGroupMembersButNotTheGroupFieldsDisclosure() {

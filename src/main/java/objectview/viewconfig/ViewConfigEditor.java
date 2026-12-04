@@ -3,6 +3,7 @@ package objectview.viewconfig;
 import objectview.Viewable;
 import objectview.ViewableAdapter;
 import objectview.field.FieldPath;
+import objectview.utils.swing.WrapLayout;
 
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
@@ -11,6 +12,7 @@ import javax.swing.table.TableCellRenderer;
 import java.awt.*;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -91,8 +93,8 @@ public class ViewConfigEditor extends JPanel {
     };
     private final JCheckBox allMinorFieldsBox =
             new JCheckBox("Show minor fields");
-    private final JPanel minorFieldsBar =
-            new JPanel(new FlowLayout(FlowLayout.LEFT));
+    private final JPanel fieldControls =
+            new JPanel(new WrapLayout(FlowLayout.LEFT, 5, 5));
     // Whether the view's top-level cards start as captions only (#407). Offered only by
     // the editor of a view's own View config; a presentation setting, never a tick.
     private final JCheckBox rootsFoldedBox =
@@ -225,7 +227,17 @@ public class ViewConfigEditor extends JPanel {
             }
             fireConfigChanged();
         });
-        minorFieldsBar.add(allMinorFieldsBox);
+        fieldControls.add(allMinorFieldsBox);
+        if (offersBulkSelection()) {
+            JButton selectAll = new JButton("Select all shown");
+            selectAll.setToolTipText("Tick the fields shown in the tree. Open a branch to include its fields.");
+            selectAll.addActionListener(e -> changeShownFields(true));
+            fieldControls.add(selectAll);
+            JButton deselectAll = new JButton("Deselect all shown");
+            deselectAll.setToolTipText("Untick the fields shown in the tree. Folded fields keep their choices.");
+            deselectAll.addActionListener(e -> changeShownFields(false));
+            fieldControls.add(deselectAll);
+        }
         rootsFoldedBox.setToolTipText("Show each top-level card as its caption only; "
                 + "click a caption to open that card.");
         rootsFoldedBox.addActionListener(e -> fireConfigChanged());
@@ -238,7 +250,7 @@ public class ViewConfigEditor extends JPanel {
         rootsFoldedBar.setVisible(false);
         JPanel north = new JPanel(new BorderLayout());
         north.add(rootsFoldedBar, BorderLayout.NORTH);
-        north.add(minorFieldsBar, BorderLayout.CENTER);
+        north.add(fieldControls, BorderLayout.CENTER);
         add(north, BorderLayout.NORTH);
         updateMinorFieldsBar();
 
@@ -343,6 +355,8 @@ public class ViewConfigEditor extends JPanel {
         // rewrite the entered config against it. Rows already shown keep their state.
         sourceConfig = literal(enteredConfig == null ? sourceConfig : enteredConfig);
         rebuildRows(true);
+        // The schema may declare minor fields the construction sample did not carry.
+        updateMinorFieldsBar();
     }
 
     /**
@@ -514,9 +528,10 @@ public class ViewConfigEditor extends JPanel {
         // Undecidable (no sample, no declared field types) keeps the bar available: a
         // false answer there means "cannot tell", not "there are none".
         // One top-level gate governs the schema-derived minor rows in every editor.
-        minorFieldsBar.setVisible(governs
+        allMinorFieldsBox.setVisible(governs
                 && (!ConfigFieldRowSource.INSTANCE.minorFieldsDecidable(context)
                     || ConfigFieldRowSource.INSTANCE.hasMinorFields(context)));
+        fieldControls.setVisible(allMinorFieldsBox.isVisible() || offersBulkSelection());
         // When this table does not govern them, force OFF so getConfig() can't read a
         // stale 'selected'.
         allMinorFieldsBox.setSelected(governs
@@ -538,7 +553,7 @@ public class ViewConfigEditor extends JPanel {
 
     /** Visible for tests: whether the "All minor fields" bar is currently shown. */
     boolean minorFieldsBarVisible() {
-        return minorFieldsBar.isVisible();
+        return allMinorFieldsBox.isVisible();
     }
 
     private FieldRowContext rowContext() {
@@ -1021,9 +1036,17 @@ public class ViewConfigEditor extends JPanel {
      * when the object itself is unticked; removing the last descendant instead prunes
      * the now-empty owner path. */
     public boolean uncheckFieldPath(FieldPath path) {
-        if (path == null || path.isRoot()) return false;
-        boolean changed = treeMode ? uncheckInTree(path) : uncheckInRows(path);
-        if (changed) {
+        return path != null && !uncheckFieldPaths(List.of(path)).isEmpty();
+    }
+
+    /** Unticks the named paths and notifies the caller once, after all changes. */
+    public List<FieldPath> uncheckFieldPaths(Collection<FieldPath> paths) {
+        List<FieldPath> changed = new ArrayList<>();
+        for (FieldPath path : paths) {
+            if (path == null || path.isRoot()) continue;
+            if (treeMode ? uncheckInTree(path) : uncheckInRows(path)) changed.add(path);
+        }
+        if (!changed.isEmpty()) {
             tableModel.fireTableDataChanged();
             fireConfigChanged();
         }
@@ -1081,6 +1104,28 @@ public class ViewConfigEditor extends JPanel {
             ancestor = ancestor.parent();
         }
         if (changed) rebuildRows(true);
+    }
+
+    private boolean offersBulkSelection() {
+        return contributor.selectionMode() == FieldTableContributor.SelectionMode.MULTI_CHECK
+                && contributor.showUse();
+    }
+
+    private void changeShownFields(boolean selected) {
+        if (table.isEditing() && !table.getCellEditor().stopCellEditing()) return;
+        boolean changed = false;
+        // Visiting children first lets a connected branch be ticked once a shown child
+        // has a selection, including when its previous choices were suppressed.
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            RowState state = rows.get(i);
+            if (state.use == selected || !isUseEditable(state)) continue;
+            changeUse(state, selected);
+            changed = true;
+        }
+        if (changed) {
+            tableModel.fireTableDataChanged();
+            fireConfigChanged();
+        }
     }
 
     private void changeUse(RowState state, boolean selected) {
@@ -1180,6 +1225,10 @@ public class ViewConfigEditor extends JPanel {
         if (isReference(state.row.path())) return true;
         return state.row.nested() == null || state.use
                 || hasConfiguredNestedChoice(state);
+    }
+
+    private boolean isUseEditable(RowState state) {
+        return state.row.isField() && useCellEnabled(state);
     }
 
     private boolean isConfigBranch(RowState state) {
@@ -2168,8 +2217,7 @@ public class ViewConfigEditor extends JPanel {
             return switch (col.kind) {
                 case TREE ->
                         row.nested() != null && !isReference(row.path());
-                case USE ->
-                        row.isField() && !row.isClassBranch() && useCellEnabled(state);
+                case USE -> isUseEditable(state);
                 case MOVE_BEFORE, MOVE_AFTER ->
                         isReorderTarget(state);
                 case ACTION ->

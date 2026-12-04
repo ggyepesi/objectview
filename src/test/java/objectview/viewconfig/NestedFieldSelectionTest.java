@@ -3,6 +3,7 @@ package objectview.viewconfig;
 import objectview.ViewableAdapter;
 import objectview.annotations.DisplayField;
 import objectview.annotations.Reference;
+import objectview.field.FieldPath;
 import objectview.plan.MockDisclosure;
 import objectview.plan.MockSink;
 import objectview.plan.PlanResolver;
@@ -11,11 +12,13 @@ import objectview.plan.TypeShape;
 import objectview.plan.ViewConfigDesugar;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JButton;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -195,6 +198,67 @@ class NestedFieldSelectionTest {
         });
     }
 
+    @Test void bulkSelectionFollowsTheOpenBranchesAndNotifiesOncePerClick() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ViewConfig config = ViewConfig.of(Collections.class);
+            config.setAllFields(false);
+            var editor = new ViewConfigEditor(config, new Collections());
+            editor.setConnectedFieldSelection(true);
+            int[] changes = {0};
+            editor.setChangeListener(() -> changes[0]++);
+            var select = findButton(editor, "Select all shown");
+            var deselect = findButton(editor, "Deselect all shown");
+            assertNotNull(select);
+            assertNotNull(deselect);
+
+            select.doClick(0);
+            assertTrue(editor.getConfig().hasField("tags"));
+            assertFalse(editor.getConfig().hasField("children"), "an unopened object adds no child choices");
+            assertEquals(1, changes[0]);
+
+            editor.setSelectedPath(FieldPath.parse("children.kept"));
+            select.doClick(0);
+            var children = editor.getConfig().getFieldConfig("children");
+            assertTrue(children.hasField("kept"));
+            assertTrue(children.hasField("omitted"));
+            assertEquals(2, changes[0]);
+
+            deselect.doClick(0);
+            assertTrue(editor.selectedFieldPaths().isEmpty());
+            assertNull(editor.getConfig().getRememberedFieldConfig("children"));
+            deselect.doClick(0);
+            assertEquals(3, changes[0]);
+
+            select.doClick(0);
+            assertTrue(editor.getConfig().getFieldConfig("children").hasField("kept"));
+            assertEquals(4, changes[0]);
+        });
+    }
+
+    @Test void bulkClearPreservesFoldedChildrenAndExcludedFields() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ViewConfig config = ViewConfig.of(Collections.class);
+            config.setAllFields(false);
+            config.addField("tags", ViewConfig.leaf());
+            ViewConfig children = ViewConfig.leaf();
+            children.addField("kept", ViewConfig.leaf());
+            config.addField("children", children);
+            var editor = new ViewConfigEditor(config, new Collections());
+            editor.setConnectedFieldSelection(true);
+            editor.setExcludedFieldPaths(Set.of(FieldPath.of("tags")));
+
+            findButton(editor, "Deselect all shown").doClick(0);
+            assertTrue(editor.selectedFieldPaths().isEmpty());
+            assertTrue(editor.getConfig().getRememberedFieldConfig("children").hasField("kept"));
+            editor.setExcludedFieldPaths(Set.of());
+            assertTrue(editor.getConfig().hasField("tags"));
+
+            var single = new ViewConfigEditor(config, new Collections(), FieldTableContributor.SINGLE);
+            assertNull(findButton(single, "Select all shown"));
+            assertNull(findButton(single, "Deselect all shown"));
+        });
+    }
+
     @Test void removingLastNestedValuePrunesTheEmptyOwnerWithoutRememberingIt()
             throws Exception {
         SwingUtilities.invokeAndWait(() -> {
@@ -345,6 +409,17 @@ class NestedFieldSelectionTest {
             if (component instanceof JTable table) return table;
             if (component instanceof Container child) {
                 JTable found = findTable(child);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static JButton findButton(Container root, String text) {
+        for (Component component : root.getComponents()) {
+            if (component instanceof JButton button && text.equals(button.getText())) return button;
+            if (component instanceof Container child) {
+                JButton found = findButton(child, text);
                 if (found != null) return found;
             }
         }
