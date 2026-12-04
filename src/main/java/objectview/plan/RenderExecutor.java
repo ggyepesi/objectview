@@ -230,7 +230,7 @@ public final class RenderExecutor {
             case COLLECTION -> {
                 int size = ValueShape.members(value).size();
                 boolean open = Disclosure.singleMemberInline(size)
-                        || size > 0 && disclosure.isExpanded(value, collectionStartsOpen(at.path()));
+                        || size > 0 && disclosure.isExpanded(value, opensWithOwner(field, at.path()));
                 return new Decision(Kind.COLLECTION, at, field, representation, value,
                         null, open, size, null);
             }
@@ -264,7 +264,7 @@ public final class RenderExecutor {
                 // nothing to fold, so it is not a disclosure question.
                 boolean open = !object.hasBody() || disclosure.isExpanded(target,
                         Disclosure.initiallyOpen(target, member, object.caption() != null)
-                                || !member && disclosure.opensWithOwner(at.path()));
+                                || !member && opensWithOwner(field, at.path()));
                 return new Decision(Kind.OBJECT, at, field, representation, value,
                         object, open, 0, null);
             }
@@ -275,8 +275,8 @@ public final class RenderExecutor {
         }
     }
 
-    public boolean collectionStartsOpen(FieldPath path) {
-        return disclosure.opensWithOwner(path);
+    public boolean opensWithOwner(ObjectPlan.FieldPlan field, FieldPath path) {
+        return field.field().opensWithOwner() || disclosure.opensWithOwner(path);
     }
 
     private static Decision skip(RenderSink.Occurrence at, ObjectPlan.FieldPlan field,

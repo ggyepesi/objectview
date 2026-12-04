@@ -71,6 +71,9 @@ public interface FieldRef {
      * inside the owning card. */
     default boolean embedded() { return reference() && inline(); }
 
+    /** A nested detail that starts open with its owning card. */
+    default boolean opensWithOwner() { return false; }
+
     /** {@code @Link} — the (String) value is an external URL to render as a link. */
     boolean link();
 
@@ -137,13 +140,28 @@ public interface FieldRef {
                               boolean inline, boolean embedded,
                               boolean link, String linkText,
                               boolean annotatedReference) {
+        return described(name, label, role, kind, valueKind, typeLabel, reference,
+                collection, targetType, structural, minor, inline, embedded, link,
+                linkText, annotatedReference, false);
+    }
+
+    static FieldRef described(String name, String label, FieldRole role,
+                              FieldKind kind, FieldKind valueKind,
+                              String typeLabel, boolean reference,
+                              boolean collection, String targetType,
+                              boolean structural, boolean minor,
+                              boolean inline, boolean embedded,
+                              boolean link, String linkText,
+                              boolean annotatedReference, boolean opensWithOwner) {
+        // Collections that open with their owner use labelled member rows with their own disclosure.
         return new Impl(name, label == null ? name : label,
                 role == null ? FieldRole.NONE : role,
                 kind == null ? FieldKind.UNKNOWN : kind,
                 valueKind == null ? FieldKind.UNKNOWN : valueKind,
                 typeLabel, reference, collection, targetType, structural, minor,
-                inline, embedded, link, linkText == null ? "" : linkText,
-                annotatedReference);
+                inline, embedded && !(collection && opensWithOwner),
+                link, linkText == null ? "" : linkText,
+                annotatedReference, opensWithOwner);
     }
 
     /** Copy {@code field} while changing only its structural role. */
@@ -153,7 +171,7 @@ public interface FieldRef {
                 field.typeLabel(), field.reference(), field.collection(),
                 field.targetType(), structural, field.minor(), field.inline(),
                 field.embedded(),
-                field.link(), field.linkText(), field.annotatedReference());
+                field.link(), field.linkText(), field.annotatedReference(), field.opensWithOwner());
     }
 
     /** Copy {@code field} under another stable key without losing its metadata. */
@@ -162,7 +180,7 @@ public interface FieldRef {
                 field.kind(), field.valueKind(), field.typeLabel(),
                 field.reference(), field.collection(), field.targetType(),
                 field.structural(), field.minor(), field.inline(), field.embedded(), field.link(),
-                field.linkText(), field.annotatedReference());
+                field.linkText(), field.annotatedReference(), field.opensWithOwner());
     }
 
     private static FieldKind inferredValueKind(
@@ -194,7 +212,7 @@ public interface FieldRef {
                 String typeLabel, boolean reference, boolean collection,
                 String targetType, boolean structural, boolean minor,
                 boolean inline, boolean embedded, boolean link, String linkText,
-                boolean annotatedReference) implements FieldRef {}
+                boolean annotatedReference, boolean opensWithOwner) implements FieldRef {}
 
     /** A COMPUTED/virtual field: ordinary metadata plus a semantic {@link FieldRole}, with no
      *  backing Java field or map entry — its value is produced by a reader in the FieldSet.

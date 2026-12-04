@@ -271,6 +271,7 @@ public final class ViewableGroupFields {
         @Override public boolean minor() { return delegate.minor(); }
         @Override public boolean inline() { return delegate.inline(); }
         @Override public boolean embedded() { return delegate.embedded(); }
+        @Override public boolean opensWithOwner() { return delegate.opensWithOwner(); }
         @Override public boolean link() { return delegate.link(); }
         @Override public String linkText() { return delegate.linkText(); }
         @Override public boolean annotatedReference() {

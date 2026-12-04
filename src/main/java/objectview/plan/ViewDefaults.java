@@ -1,6 +1,7 @@
 package objectview.plan;
 
 import objectview.field.FieldRef;
+import objectview.field.FieldRole;
 import objectview.viewconfig.ViewConfig;
 
 /**
@@ -36,8 +37,16 @@ public final class ViewDefaults {
             ViewConfig everything = ViewConfig.leaf();
             everything.setAllFields(true);
             everything.setAllMinorFields(true);
-            return ViewConfigDesugar.literal(everything, nested, ViewDefaults::display,
+            ViewConfig detail = ViewConfigDesugar.literal(everything, nested, ViewDefaults::display,
                     parent, field, true);
+            if (field.opensWithOwner()) {
+                for (FieldRef child : nested.fields()) {
+                    if (child.role() == FieldRole.DISPLAY || child.role() == FieldRole.OWNER) {
+                        detail.getFields().remove(child.name());
+                    }
+                }
+            }
+            return detail;
         }
         return display(field, nested, parent);
     }

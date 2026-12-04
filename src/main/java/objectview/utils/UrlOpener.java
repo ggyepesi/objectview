@@ -7,13 +7,19 @@ import java.net.URLConnection;
 
 public class UrlOpener {
     private static final String userAgent =
-            "MyWikiBot/1.0 (contact@ggyepesi.gmail.com)";
+            userAgent("ObjectView/1.0", "https://github.com/ggyepesi/objectview");
 
     private static final int CONNECT_TIMEOUT_MILLIS = 15000;
     private static final int READ_TIMEOUT_MILLIS = 30000;
 
     private static final long MIN_DELAY_MILLIS = 300;
     private static long lastRequestTime = 0;
+
+    /** A descriptive request identity with an optional operator contact. */
+    public static String userAgent(String product, String projectUrl) {
+        String contact = System.getProperty("objectview.http.contact", "").strip();
+        return product + " (" + (contact.isEmpty() ? projectUrl : contact) + ")";
+    }
 
     public static InputStream open(String url) throws Exception {
         return open(address(url));

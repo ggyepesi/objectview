@@ -21,4 +21,20 @@ class UrlOpenerAddressTest {
 
         assertEquals(source, UrlOpener.address(source).toExternalForm());
     }
+
+    @Test void aPublicProjectUrlIsTheDefaultAndAnOperatorCanSupplyAContact() {
+        String property = "objectview.http.contact";
+        String previous = System.getProperty(property);
+        try {
+            System.clearProperty(property);
+            assertEquals("Demo/1.0 (https://example.test/project)",
+                    UrlOpener.userAgent("Demo/1.0", "https://example.test/project"));
+            System.setProperty(property, " https://example.test/contact ");
+            assertEquals("Demo/1.0 (https://example.test/contact)",
+                    UrlOpener.userAgent("Demo/1.0", "https://example.test/project"));
+        } finally {
+            if (previous == null) System.clearProperty(property);
+            else System.setProperty(property, previous);
+        }
+    }
 }

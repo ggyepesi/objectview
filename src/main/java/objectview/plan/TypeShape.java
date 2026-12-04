@@ -85,7 +85,7 @@ public interface TypeShape {
                     return new FieldTypeInfo(field.typeLabel(), field.structural(),
                             field.minor(), nested == null ? null : target,
                             fieldTypes(nested), field.label(), field.role(),
-                            field.kind(), field.valueKind(), field.embedded());
+                            field.kind(), field.valueKind(), field.embedded(), field.opensWithOwner());
                 }
                 return null;
             }
@@ -154,7 +154,7 @@ public interface TypeShape {
                         kind == FieldKind.COLLECTION, info.nestedClassName(),
                         info.structural(), info.minor(),
                         info.embedded(), info.embedded(),
-                        false, "", false));
+                        false, "", false, info.opensWithOwner()));
             }
             return withContractFields(out);
         }

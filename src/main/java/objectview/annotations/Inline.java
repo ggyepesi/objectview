@@ -13,7 +13,7 @@ import java.lang.annotation.Target;
  * window). Annotate the field with @Inline to instead render each nested
  * Viewable in place, within the parent card.
  *
- * <p>@Inline decides placement only, never whether the content starts open:
+ * <p>By default @Inline decides placement only:
  * like every occurrence it opens one level per click (see
  * {@link objectview.plan.Disclosure#initiallyOpen}).
  *
@@ -25,4 +25,7 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.FIELD)
 public @interface Inline {
+    /** Open this detail with the owning card. An object defaults to its content fields;
+     * a collection opens to its ordinary labelled members. */
+    boolean opensWithOwner() default false;
 }

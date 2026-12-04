@@ -46,7 +46,15 @@ public interface FieldTypeSource {
                          String label, objectview.field.FieldRole role,
                          objectview.field.FieldKind kind,
                          objectview.field.FieldKind valueKind,
-                         boolean embedded) {
+                         boolean embedded, boolean opensWithOwner) {
+
+        public FieldTypeInfo(String typeLabel, boolean structural, boolean minor,
+                             String nestedClassName, FieldTypeSource nested, String label,
+                             objectview.field.FieldRole role, objectview.field.FieldKind kind,
+                             objectview.field.FieldKind valueKind, boolean embedded) {
+            this(typeLabel, structural, minor, nestedClassName, nested, label, role,
+                    kind, valueKind, embedded, false);
+        }
 
         public FieldTypeInfo(String typeLabel, boolean structural, boolean minor,
                              String nestedClassName, FieldTypeSource nested,

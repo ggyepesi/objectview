@@ -14,6 +14,8 @@ public enum FieldRole {
     IDENTITY,
     /** The object's display title ({@code getDisplayName()}). */
     DISPLAY,
+    /** The reference from an owned component to the object that owns it. */
+    OWNER,
     /** Inspectable origin metadata. It renders as a field but is not domain data to
      * copy, merge, index as a member, or traverse as part of the modeled graph. */
     PROVENANCE;
@@ -25,6 +27,6 @@ public enum FieldRole {
 
     /** Whether the field belongs to the modeled object rather than its presentation. */
     public boolean domainValue() {
-        return this == NONE;
+        return this == NONE || this == OWNER;
     }
 }

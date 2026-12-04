@@ -151,14 +151,17 @@ public final class ReflectionFieldSet implements FieldSet {
         Label labelAnnotation = field.getAnnotation(Label.class);
         String label = labelAnnotation == null || labelAnnotation.value().isBlank()
                 ? field.getName() : labelAnnotation.value().trim();
+        boolean inline = ViewableAdapter.isInline(field);
+        var inlineAnnotation = field.getAnnotation(objectview.annotations.Inline.class);
+        boolean opensWithOwner = inlineAnnotation != null && inlineAnnotation.opensWithOwner();
         return FieldRef.described(
                 field.getName(), label, role, kind, valueKind,
                 ConfigFieldRowSource.describeFieldType(field, owner),
                 reference, collection, targetType, false,
                 ViewableAdapter.isMinorField(field),
-                ViewableAdapter.isInline(field), link,
+                inline && !reference, inline && reference, link,
                 linkAnn == null ? "" : linkAnn.text(),
-                ViewableAdapter.isReference(field));
+                ViewableAdapter.isReference(field), opensWithOwner);
     }
 
     private static String elementTypeLabel(String label) {

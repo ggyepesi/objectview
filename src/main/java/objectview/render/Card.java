@@ -1222,7 +1222,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
         path.addAll(ancestors);
         return CollapsibleFieldRenderer.create(
                 label, decision.at().path(), value, value, decision.size(),
-                decision.open(), renderContext.executor().collectionStartsOpen(decision.at().path()),
+                decision.open(), renderContext.executor().opensWithOwner(decision.field(), decision.at().path()),
                 renderContext, () -> collectionBody(decision, path),
                 () -> inlineCollectionMember(decision, label, path));
     }
