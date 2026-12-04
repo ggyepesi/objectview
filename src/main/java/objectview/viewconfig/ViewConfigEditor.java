@@ -212,8 +212,7 @@ public class ViewConfigEditor extends JPanel {
 
         setLayout(new BorderLayout(8, 8));
 
-        // Always install the "All minor fields" bar + wire it once; its VISIBILITY and
-        // checked state track the current row source (updated on every switch).
+        // The row source controls availability; the reader controls the current choice.
         allMinorFieldsBox.addActionListener(e -> {
             if (treeMode) {
                 if (allMinorFieldsBox.isSelected()) {
@@ -346,7 +345,8 @@ public class ViewConfigEditor extends JPanel {
         this.typeSchemas = typeSchemas == null ? type -> null : typeSchemas;
         sourceConfig = literal(enteredConfig == null ? sourceConfig : enteredConfig);
         // The rows were read without these schemas; their states are not the config's.
-        rebuildRows(false);
+        rebuildRows(false, allMinorFieldsBox.isSelected());
+        updateMinorFieldsBar();
     }
 
     public void setFieldTypes(FieldTypeSource source) {
@@ -511,18 +511,8 @@ public class ViewConfigEditor extends JPanel {
         updateMinorFieldsBar();
     }
 
-    /** The "All minor fields" bar governs a non-minor config table that HAS minor fields
-     *  to govern. Whether it does is ONE question either way (#87): hasMinorFields reads
-     *  the sample through its FieldSet, so a reflected class's {@code @Minor} annotations
-     *  and a snapshot sample's {@link FieldTypeSource} declarations answer it alike — a
-     *  reflected class used to skip the question and show the bar with nothing to govern.
-     *  Show/hide it AND refresh its checked state so both follow a row-source switch, not
-     *  just the construction seed. */
+    /** Refreshes availability from the row source while keeping the reader's choice. */
     private void updateMinorFieldsBar() {
-        // Two questions, and one boolean used to answer both. Whether this table governs
-        // minor fields at all is structural; whether there are any TO govern is a
-        // property of the sample. Conflating them meant a table with no minor fields
-        // also forced the config's flag off, which is not the same statement.
         boolean governs = !minorOnly && usesConfigRows();
         FieldRowContext context = rowContext();
         // Undecidable (no sample, no declared field types) keeps the bar available: a
@@ -532,10 +522,8 @@ public class ViewConfigEditor extends JPanel {
                 && (!ConfigFieldRowSource.INSTANCE.minorFieldsDecidable(context)
                     || ConfigFieldRowSource.INSTANCE.hasMinorFields(context)));
         fieldControls.setVisible(allMinorFieldsBox.isVisible() || offersBulkSelection());
-        // When this table does not govern them, force OFF so getConfig() can't read a
-        // stale 'selected'.
-        allMinorFieldsBox.setSelected(governs
-                && Boolean.TRUE.equals(sourceConfig.minorFieldsVisible()));
+        // A table that does not govern minor fields must not emit a stale choice.
+        if (!governs) allMinorFieldsBox.setSelected(false);
         revalidate();
         repaint();
     }
@@ -581,6 +569,10 @@ public class ViewConfigEditor extends JPanel {
      * Rebuilds immutable row descriptors while preserving mutable state by path.
      */
     private void rebuildRows(boolean preserveState) {
+        rebuildRows(preserveState, sourceConfig.minorFieldsVisible());
+    }
+
+    private void rebuildRows(boolean preserveState, Boolean minorFieldsChoice) {
         forgetShape();
         Map<FieldPath, RowSnapshot> old = preserveState
                 ? snapshotRows()
@@ -600,8 +592,7 @@ public class ViewConfigEditor extends JPanel {
                 }
             }
             if (!preserveState) {
-                Boolean rememberedGate = sourceConfig.minorFieldsVisible();
-                boolean showMinor = rememberedGate != null ? rememberedGate
+                boolean showMinor = minorFieldsChoice != null ? minorFieldsChoice
                         : allRows.stream().anyMatch(state ->
                                 state.minorBranch && state.use);
                 allMinorFieldsBox.setSelected(showMinor);
@@ -612,6 +603,7 @@ public class ViewConfigEditor extends JPanel {
             return;
         }
 
+        allMinorFieldsBox.setSelected(false);
         rows.clear();
         for (FieldRow row : rowSource.rows(rowContext())) {
             if (isExcluded(row.path())) continue;

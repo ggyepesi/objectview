@@ -3,7 +3,9 @@ package objectview.viewconfig;
 import objectview.ViewableAdapter;
 import objectview.annotations.DisplayField;
 import objectview.annotations.Reference;
+import objectview.field.FieldKind;
 import objectview.field.FieldPath;
+import objectview.field.FieldRole;
 import objectview.plan.MockDisclosure;
 import objectview.plan.MockSink;
 import objectview.plan.PlanResolver;
@@ -12,7 +14,7 @@ import objectview.plan.TypeShape;
 import objectview.plan.ViewConfigDesugar;
 import org.junit.jupiter.api.Test;
 
-import javax.swing.JButton;
+import javax.swing.AbstractButton;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
@@ -259,6 +261,42 @@ class NestedFieldSelectionTest {
         });
     }
 
+    @Test void schemaRefreshPreservesTheCurrentMinorFieldsChoice() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FieldTypeSource types = name -> "kept".equals(name)
+                    ? new FieldTypeSource.FieldTypeInfo("Text", false, true, null, null,
+                            "kept", FieldRole.NONE, FieldKind.TEXT, FieldKind.TEXT)
+                    : null;
+            for (boolean initiallyShown : new boolean[]{false, true}) {
+                ViewConfig config = ViewConfig.leaf().minorFieldsVisible(initiallyShown);
+                config.addField("kept", ViewConfig.leaf());
+                var editor = new ViewConfigEditor(config, new Child());
+                var toggle = findButton(editor, "Show minor fields");
+                assertFalse(toggle.isVisible(), "the sample alone declares no minor fields");
+                editor.setFieldTypes(types);
+                assertTrue(toggle.isVisible(), "the schema declares a minor field");
+                var table = findTable(editor);
+                int initialRows = table.getRowCount();
+                toggle.doClick(0);
+
+                boolean shown = !initiallyShown;
+                int expectedRows = initialRows + (shown ? 1 : -1);
+                editor.setFieldTypes(types);
+                assertMinorFieldsChoice(editor, toggle, table, shown, expectedRows);
+                editor.setSchemas(null, null);
+                assertMinorFieldsChoice(editor, toggle, table, shown, expectedRows);
+            }
+        });
+    }
+
+    private static void assertMinorFieldsChoice(ViewConfigEditor editor, AbstractButton toggle,
+            JTable table, boolean shown, int expectedRows) {
+        assertEquals(shown, toggle.isSelected());
+        assertEquals(expectedRows, table.getRowCount());
+        assertEquals(shown, editor.getConfig().minorFieldsVisible());
+        assertEquals(shown, editor.getConfig().hasField("kept"));
+    }
+
     @Test void removingLastNestedValuePrunesTheEmptyOwnerWithoutRememberingIt()
             throws Exception {
         SwingUtilities.invokeAndWait(() -> {
@@ -415,11 +453,11 @@ class NestedFieldSelectionTest {
         return null;
     }
 
-    private static JButton findButton(Container root, String text) {
+    private static AbstractButton findButton(Container root, String text) {
         for (Component component : root.getComponents()) {
-            if (component instanceof JButton button && text.equals(button.getText())) return button;
+            if (component instanceof AbstractButton button && text.equals(button.getText())) return button;
             if (component instanceof Container child) {
-                JButton found = findButton(child, text);
+                AbstractButton found = findButton(child, text);
                 if (found != null) return found;
             }
         }
