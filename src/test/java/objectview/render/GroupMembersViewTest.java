@@ -17,8 +17,11 @@ import javax.swing.JPanel;
 import javax.swing.JSplitPane;
 import javax.swing.JTextField;
 import javax.swing.JToggleButton;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.TreePath;
 import java.awt.Component;
 import java.awt.Container;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -363,6 +366,58 @@ class GroupMembersViewTest {
         assertEquals(vanir, groupAt(tree, 1));
     }
 
+    @Test void eachParentCanExpandTheSameTaxonAndItsChildren() {
+        EdtTests.onEdt(() -> {
+            OrderedGroup root = new OrderedGroup("Taxa");
+            OrderedGroup pinales = root.child("Pinales");
+            OrderedGroup cupressales = root.child("Cupressales");
+            OrderedGroup family = pinales.child("Cupressaceae");
+            cupressales.linkChild(family);
+            OrderedGroup genus = family.child("Cupressus");
+            genus.linkChild(family);
+            GroupTreeView outline = new GroupTreeView(root);
+
+            var tree = outline.getTree();
+            var top = (DefaultMutableTreeNode) tree.getModel().getRoot();
+            assertEquals(2, top.getChildCount());
+            for (int branch = 0; branch < top.getChildCount(); branch++) {
+                var parentNode = (DefaultMutableTreeNode) top.getChildAt(branch);
+                var familyNode = (DefaultMutableTreeNode) parentNode.getChildAt(0);
+                assertEquals(family, outline.getViewableGroup(familyNode));
+                assertFalse(tree.getModel().isLeaf(familyNode), parentNode.toString());
+                tree.expandPath(new TreePath(familyNode.getPath()));
+                assertEquals(1, familyNode.getChildCount(), parentNode.toString());
+                var genusNode = (DefaultMutableTreeNode) familyNode.getChildAt(0);
+                assertEquals(genus, outline.getViewableGroup(genusNode));
+                assertTrue(tree.getRowForPath(new TreePath(genusNode.getPath())) >= 0);
+
+                tree.expandPath(new TreePath(genusNode.getPath()));
+                var backEdge = (DefaultMutableTreeNode) genusNode.getChildAt(0);
+                assertEquals(family, outline.getViewableGroup(backEdge));
+                assertTrue(backEdge.isLeaf(), "only a repeat on the current path stops expansion");
+            }
+        });
+    }
+
+    @Test void theInitialOutlineDoesNotUnfoldAllAlternateAncestryPaths() {
+        EdtTests.onEdt(() -> {
+            OrderedGroup root = new OrderedGroup("Taxa");
+            OrderedGroup current = root;
+            int levels = 10;
+            for (int level = 0; level < levels; level++) {
+                var left = current.child("First parent " + level);
+                var right = current.child("Other parent " + level);
+                current = left.child("Shared descendant " + level);
+                right.linkChild(current);
+            }
+
+            var tree = new GroupTreeView(root).getTree();
+            var top = (DefaultMutableTreeNode) tree.getModel().getRoot();
+            assertEquals(1 + 4 * levels, Collections.list(top.breadthFirstEnumeration()).size(),
+                    "each shared descendant initially builds descendants in just one placement");
+        });
+    }
+
     @Test void aFieldValueGroupAppearsBelowItsUniqueStrictMemberSuperset() {
         Group root = new Group("All characters");
         Group giants = root.getOrCreateChild("Giants");
@@ -519,6 +574,7 @@ class GroupMembersViewTest {
             putChild(child);
             return child;
         }
+        private void linkChild(OrderedGroup child) { putChild(child); }
     }
 
     private static final class Item extends ViewableAdapter {

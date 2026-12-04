@@ -22,8 +22,11 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.event.TreeExpansionEvent;
+import javax.swing.event.TreeWillExpandListener;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
 import java.awt.BorderLayout;
@@ -88,10 +91,18 @@ public class GroupTreeView extends JPanel {
             if (detailsExpanded) showDetails(selectedGroup());
         });
 
-        tree = new JTree(buildNode(rootGroup));
+        tree = new JTree(new DefaultTreeModel(buildNode(rootGroup, false)));
         tree.setRootVisible(true);
         tree.setShowsRootHandles(true);
         tree.setToggleClickCount(1);
+        tree.addTreeWillExpandListener(new TreeWillExpandListener() {
+            @Override public void treeWillExpand(TreeExpansionEvent event) {
+                var node = (OutlineNode) event.getPath().getLastPathComponent();
+                if (node.loadChildren()) ((DefaultTreeModel) tree.getModel()).nodeStructureChanged(node);
+            }
+
+            @Override public void treeWillCollapse(TreeExpansionEvent event) { }
+        });
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         tree.addTreeSelectionListener(event -> {
             ViewableGroup<?> selected = selectedGroup();
@@ -161,26 +172,11 @@ public class GroupTreeView extends JPanel {
         add(controls, BorderLayout.SOUTH);
     }
 
-    private static DefaultMutableTreeNode buildNode(ViewableGroup<?> group) {
-        return buildNode(group, false);
-    }
-
     private static DefaultMutableTreeNode buildNode(
             ViewableGroup<?> group, boolean sortByName) {
-        return buildNode(group, java.util.Collections.newSetFromMap(
-                new java.util.IdentityHashMap<>()), sortByName);
-    }
-
-    // A persisted/adapted group graph may carry a back-edge. Show a revisited node as a
-    // leaf rather than recursing forever.
-    private static DefaultMutableTreeNode buildNode(
-            ViewableGroup<?> group, java.util.Set<ViewableGroup<?>> visited,
-            boolean sortByName) {
-        DefaultMutableTreeNode node = new DefaultMutableTreeNode(new GroupNode(group));
-        if (visited.add(group)) {
-            addChildForest(node, group.getChildren(), visited, sortByName);
-        }
-        return node;
+        Set<ViewableGroup<?>> placed = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<ViewableGroup<?>> path = Collections.newSetFromMap(new IdentityHashMap<>());
+        return buildSemanticNode(group, Map.of(), placed, path, sortByName);
     }
 
     /**
@@ -191,7 +187,8 @@ public class GroupTreeView extends JPanel {
     private static void addChildForest(
             DefaultMutableTreeNode parentNode,
             Collection<? extends ViewableGroup<?>> source,
-            Set<ViewableGroup<?>> visited,
+            Set<ViewableGroup<?>> placed,
+            Set<ViewableGroup<?>> path,
             boolean sortByName) {
         List<ViewableGroup<?>> children = source == null ? new ArrayList<>()
                 : new ArrayList<>(source);
@@ -209,25 +206,70 @@ public class GroupTreeView extends JPanel {
         order(roots, sortByName);
         for (ViewableGroup<?> root : roots) {
             parentNode.add(buildSemanticNode(root,
-                    semanticChildren, visited, sortByName));
+                    semanticChildren, placed, path, sortByName));
         }
     }
 
     private static DefaultMutableTreeNode buildSemanticNode(
             ViewableGroup<?> group,
             Map<ViewableGroup<?>, List<ViewableGroup<?>>> semanticChildren,
-            Set<ViewableGroup<?>> visited,
+            Set<ViewableGroup<?>> placed,
+            Set<ViewableGroup<?>> path,
             boolean sortByName) {
-        DefaultMutableTreeNode node = new DefaultMutableTreeNode(new GroupNode(group));
-        if (!visited.add(group)) return node;
-        addChildForest(node, group.getChildren(), visited, sortByName);
+        var node = new OutlineNode(group);
+        if (!path.add(group)) return node;
+        // Inferred children are specific to this sibling set. Keep their tree
+        // entries available for navigation even at a repeated placement.
+        if (placed.add(group) || semanticChildren.containsKey(group)) {
+            populateChildren(node, group, semanticChildren, placed, path, sortByName);
+        } else if (!group.getChildren().isEmpty()) {
+            // A repeated placement can open too. Defer it so several alternate
+            // parents do not unfold every possible path at startup.
+            node.pendingChildren = () -> populateChildren(
+                    node, group, semanticChildren, placed, node.groupPath(), sortByName);
+        }
+        path.remove(group);
+        return node;
+    }
+
+    private static void populateChildren(OutlineNode node, ViewableGroup<?> group,
+            Map<ViewableGroup<?>, List<ViewableGroup<?>>> semanticChildren,
+            Set<ViewableGroup<?>> placed, Set<ViewableGroup<?>> path, boolean sortByName) {
+        addChildForest(node, group.getChildren(), placed, path, sortByName);
         List<ViewableGroup<?>> inferred = new ArrayList<>(
                 semanticChildren.getOrDefault(group, List.of()));
         order(inferred, sortByName);
         for (ViewableGroup<?> child : inferred) {
-            node.add(buildSemanticNode(child, semanticChildren, visited, sortByName));
+            node.add(buildSemanticNode(child, semanticChildren, placed, path, sortByName));
         }
-        return node;
+    }
+
+    private static final class OutlineNode extends DefaultMutableTreeNode {
+        private Runnable pendingChildren;
+
+        private OutlineNode(ViewableGroup<?> group) {
+            super(new GroupNode(group));
+        }
+
+        @Override public boolean isLeaf() {
+            return pendingChildren == null && super.isLeaf();
+        }
+
+        private boolean loadChildren() {
+            if (pendingChildren == null) return false;
+            Runnable load = pendingChildren;
+            pendingChildren = null;
+            load.run();
+            return true;
+        }
+
+        private Set<ViewableGroup<?>> groupPath() {
+            Set<ViewableGroup<?>> path = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (TreeNode ancestor : getPath()) {
+                path.add(((GroupNode) ((OutlineNode) ancestor).getUserObject()).group());
+            }
+            return path;
+        }
     }
 
     private static void order(
