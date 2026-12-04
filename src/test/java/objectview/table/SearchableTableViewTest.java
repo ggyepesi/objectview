@@ -65,6 +65,25 @@ class SearchableTableViewTest {
         view.dispose();
     }
 
+    @Test void aMissingCollectionHasTheSameZeroCountAsAnEmptyCollection() {
+        Item missing = item("missing", null);
+        Item empty = item("empty", List.of());
+        ViewConfig config = ViewConfig.of(Item.class);
+        config.setAllFields(false);
+        config.addField("tags", ViewConfig.leaf());
+        for (boolean showEmpty : List.of(true, false)) {
+            var display = config.copy().emptyFieldsVisible(showEmpty);
+            var view = SearchableView.builder(List.of(missing, empty)).mode(RenderingMode.TABLE)
+                    .sample(empty).configState(new SearchPanel.ConfigState(null, null, display)).build();
+            for (Item item : List.of(missing, empty)) {
+                var header = find(view.table().row(item), CollectionHeader.class);
+                assertEquals(showEmpty, header != null, item.getDisplayName());
+                if (header != null) assertTrue(header.getToolTipText().contains("0 items"));
+            }
+            view.dispose();
+        }
+    }
+
     @Test void linkedProjectionTitlesNavigateWithoutTakingOwnershipOfTheInstance() {
         Item item = item("one", List.of());
         var context = new RenderContext();

@@ -21,6 +21,7 @@ import javax.swing.JSplitPane;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
 import java.util.List;
+import java.util.prefs.Preferences;
 
 /**
  * Standalone demonstration of ObjectView's group tree and member browser.
@@ -29,7 +30,7 @@ import java.util.List;
  * arrow expands hierarchy, its row includes the group's member count, Enter shows the
  * selected group, and <em>Show group fields</em> reveals the group itself as an ordinary ObjectView
  * card. Selecting a row replaces the right side with the same card browser used for ordinary
- * Viewables. Search controls are deliberately omitted until the tree needs them.</p>
+ * Viewables.</p>
  */
 public final class ViewableTreeDemo {
 
@@ -192,11 +193,12 @@ public final class ViewableTreeDemo {
         SwingUtilities.invokeLater(() -> {
             DemoData data = sampleData();
             GroupMembersView view = createView(data);
+            view.groups().enableFocus(Preferences.userNodeForPackage(ViewableTreeDemo.class)
+                    .node("solar-system-group-focus"));
 
-            JLabel guide = new JLabel("<html><b>Tree:</b> use the disclosure arrows; "
-                    + "select a group to show its members; press Enter for the same action. "
-                    + "<b>Group fields:</b> select a row and press Show group fields. "
-                    + "<b>Members:</b> use the parallel cards to inspect or follow references."
+            JLabel guide = new JLabel("<html>Select a group to see its members. "
+                    + "<b>Focus on group</b> shows its branch and remembers it for the next launch. "
+                    + "Use <b>Show full outline</b> to browse the rest of the tree."
                     + "</html>");
             guide.setBorder(BorderFactory.createEmptyBorder(7, 9, 7, 9));
             JPanel content = new JPanel(new BorderLayout(4, 4));

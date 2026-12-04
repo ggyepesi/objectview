@@ -14,6 +14,7 @@ import java.awt.*;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.prefs.Preferences;
 
 /**
  * Standalone browser composed from the shared {@link GroupTreeView} outline.
@@ -191,6 +192,8 @@ public class GroupView extends JPanel {
     }
 
     public JPanel getMainPanel() { return treeView; }
+
+    public void enableFocus(Preferences preferences) { treeView.enableFocus(preferences); }
     public ViewableGroup<?> getRootGroup() { return treeView.getRootGroup(); }
     public JTree getTree() { return treeView.getTree(); }
     public JScrollPane getTreeScrollPane() { return treeView.getTreeScrollPane(); }

@@ -2,6 +2,7 @@ package objectview.search;
 
 import objectview.demo.MultiView;
 import objectview.render.RenderContext;
+import objectview.viewconfig.ViewConfig;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
@@ -183,7 +184,7 @@ public class MultiSearchBar extends JPanel {
             if (showEmpty == null && first != null) {
                 showEmpty = first.viewEditor().emptyFieldsVisibleChoice();
             }
-            if (showEmpty == null && viewContext != null) showEmpty = true;
+            if (showEmpty == null && viewContext != null) showEmpty = ViewConfig.SHOW_EMPTY_FIELDS_BY_DEFAULT;
             Boolean captionsOnly = viewContext != null ? Boolean.valueOf(viewContext.rootsStartFolded())
                     : first == null ? null : first.viewEditor().rootsFoldedChoice();
             showEmptyInAllTabs.setEnabled(showEmpty != null);

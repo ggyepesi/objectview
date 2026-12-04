@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The empty-field presentation choice is an ordinary persisted View setting (#568). */
 class EmptyFieldsToggleTest {
 
-    @Test void aReaderCanHideEmptySelectedFieldsAndApplyThatChoice() {
+    @Test void aReaderCanShowEmptySelectedFieldsAndApplyThatChoice() {
         EdtTests.onEdt(() -> {
             Item item = new Item();
             AtomicReference<SearchPanel.ConfigState> saved = new AtomicReference<>();
@@ -40,19 +40,23 @@ class EmptyFieldsToggleTest {
 
             JCheckBox box = find(view.search().viewEditor());
             assertNotNull(box, "View Config offers the empty-field choice");
-            assertTrue(box.isSelected(), "compatible default: show empty fields");
+            assertFalse(box.isSelected(), "empty fields start hidden");
 
             box.doClick();
             view.search().applyView();
 
-            assertEquals(Boolean.FALSE, saved.get().view().emptyFieldsVisible());
+            assertEquals(Boolean.TRUE, saved.get().view().emptyFieldsVisible());
         });
     }
 
-    @Test void applyActuallyRemovesEmptyRowsAndTheirDisclosureFromTheCard() {
+    @Test void togglingShowsAndHidesEmptyRowsAndTheirDisclosure() {
         EdtTests.onEdt(() -> {
             Item item = new Item();
             SearchableView view = SearchableView.builder(List.of(item)).sample(item).build();
+            JCheckBox box = find(view.search().viewEditor());
+            assertNull(field(card(view, item), "empty"));
+            box.doClick();
+            view.search().applyView();
 
             Card shown = card(view, item);
             assertTrue(text(shown).hasMatchingRow(
@@ -61,7 +65,7 @@ class EmptyFieldsToggleTest {
             assertNotNull(field(shown, "empty"));
             assertNotNull(field(shown, "populated"));
 
-            find(view.search().viewEditor()).doClick();
+            box.doClick();
             view.search().applyView();
 
             Card hidden = card(view, item);
@@ -93,12 +97,15 @@ class EmptyFieldsToggleTest {
             var members = find(group, SearchableView.class);
             assertTrue(members.search().viewEditor().uncheckFieldPath(FieldPath.of("unselected")));
             members.search().applyView();
+            JCheckBox showEmpty = find(multi);
+            assertTrue(showEmpty.isEnabled(), "group-only pages still offer the shared choice");
+            assertFalse(showEmpty.isSelected());
+            assertNull(field(card(members, item), "empty"));
+            showEmpty.doClick();
             assertNotNull(field(card(members, item), "empty"));
             assertNull(field(card(members, item), "unselected"));
             assertNotNull(field(find(outline, Card.class), "members"));
 
-            JCheckBox showEmpty = find(multi);
-            assertTrue(showEmpty.isEnabled(), "group-only pages still offer the shared choice");
             showEmpty.doClick();
 
             assertNull(field(card(members, item), "empty"));
@@ -137,8 +144,8 @@ class EmptyFieldsToggleTest {
             find(multi).doClick();
             multi.visibleSections(Set.of("Ordinary", "Decisions"));
 
-            assertFalse(find(multi).isSelected(), "showing a class keeps the all-tabs choice");
-            assertNull(field(card(nested, item), "empty"));
+            assertTrue(find(multi).isSelected(), "showing a class keeps the all-tabs choice");
+            assertNotNull(field(card(nested, item), "empty"));
             assertNotNull(field(card(nested, item), "populated"));
         });
     }

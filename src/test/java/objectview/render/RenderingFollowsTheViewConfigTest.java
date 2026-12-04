@@ -437,7 +437,7 @@ class RenderingFollowsTheViewConfigTest {
 
     @Test void anEmptyTickedCollectionStillShowsItsZeroSize() throws Exception {
         Ruler nobody = new Ruler("Nobody", List.of());
-        ViewConfig config = ruler(labelledOffices());
+        ViewConfig config = ruler(labelledOffices()).emptyFieldsVisible(true);
         config.addField("epithet", ViewConfig.leaf());
 
         Card card = new Card(nobody, config, new RenderContext(List.of(nobody)), false);
@@ -456,7 +456,7 @@ class RenderingFollowsTheViewConfigTest {
         ViewConfig ruler = config(Ruler.class);
         ruler.addField(display(Ruler.class), ViewConfig.leaf());
         ruler.addField("offices", labelledOffices());
-        ViewConfig ownerConfig = config(Crowned.class);
+        ViewConfig ownerConfig = config(Crowned.class).emptyFieldsVisible(true);
         ownerConfig.addField("ruler", ruler);
 
         RenderContext context = new RenderContext(List.of(owner));

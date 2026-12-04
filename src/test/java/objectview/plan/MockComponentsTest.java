@@ -169,7 +169,7 @@ class MockComponentsTest {
 
     @Test void theViewChoiceAloneControlsEmptyComponents() {
         Parent parent = new Parent(new Child("Ada"));
-        ViewConfig visible = ticks("emptyText", "emptyMembers");
+        ViewConfig visible = ticks("emptyText", "emptyMembers").emptyFieldsVisible(true);
         visible.addField("leader", ticks("name"));
 
         MockSink.MockObject shown = render(parent, visible, Disclosure.INITIAL);

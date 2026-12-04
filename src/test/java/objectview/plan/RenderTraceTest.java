@@ -143,7 +143,7 @@ class RenderTraceTest {
     @Test void aListOfTheTypeAboveItOpensToItsMembersByThatTypesConfig() {
         ViewConfig position = ticks("@view:display");
         position.addField("superClasses", ViewConfig.inheriting(position));
-        ViewConfig config = person(offices(field("position", position)));
+        ViewConfig config = person(offices(field("position", position))).emptyFieldsVisible(true);
         Object superClasses = h.kingOfMercia.dynamicFieldValues().get("superClasses");
         // The singleton has no disclosure of its own. The position and member can still fold.
         MockDisclosure disclosure = opened()
@@ -168,18 +168,18 @@ class RenderTraceTest {
     @Test void anEmptyCollectionShowsZeroAndAnAbsentValueNothing() {
         h.wigmund.put("offices", new ArrayList<>());
 
-        assertTrace(render(person(offices(ticks("label"))), opened(), notTopLevel()), """
+        ViewConfig config = person(offices(ticks("label"))).emptyFieldsVisible(true);
+        assertTrace(render(config, opened(), notTopLevel()), """
                 OBJECT <root> caption="Wigmund of Mercia" open
                   COLLECTION offices (0) folded
                   SKIP epithet OFF""");
     }
 
-    @Test void hidingEmptyFieldsRemovesBlankTextAndZeroMemberCollections() {
+    @Test void theDefaultHidesBlankTextAndZeroMemberCollections() {
         h.wigmund.put("offices", new ArrayList<>());
         h.wigmund.put("epithet", "   ");
         ViewConfig config = person(offices(ticks("label")));
         config.addField("epithet", ViewConfig.leaf());
-        config.emptyFieldsVisible(false);
 
         assertTrace(render(config, opened(), notTopLevel()), """
                 OBJECT <root> caption="Wigmund of Mercia" open

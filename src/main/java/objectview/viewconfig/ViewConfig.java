@@ -6,6 +6,7 @@ import java.util.*;
 import java.util.function.Consumer;
 
 public class ViewConfig {
+    public static final boolean SHOW_EMPTY_FIELDS_BY_DEFAULT = false;
 
     // Explicitly configured fields. These are shown regardless of minor/non-minor.
     private final Map<String, ViewConfig> fields = new LinkedHashMap<>();
@@ -34,8 +35,8 @@ public class ViewConfig {
     // enters it; every reader after that sees an explicit value.
     private Boolean rootsFolded;
     // Whether selected blank values and zero-member collections are painted. This is
-    // one view-wide presentation choice like rootsFolded; null means the historical
-    // default (show them). The setter carries it into every nested projection so a
+    // one view-wide presentation choice like rootsFolded; null uses the default.
+    // The setter carries it into every nested projection so a
     // nested Card, table cell and web walk receive the same answer.
     private Boolean emptyFieldsVisible;
     // A transient presentation choice; never changes the value or the selected paths.
@@ -237,13 +238,13 @@ public class ViewConfig {
         return this;
     }
 
-    /** Stored presentation choice, or null for the compatible default (visible). */
+    /** Stored presentation choice, or null to use the default. */
     public Boolean emptyFieldsVisible() {
         return emptyFieldsVisible;
     }
 
     public boolean showsEmptyFields() {
-        return !Boolean.FALSE.equals(emptyFieldsVisible);
+        return emptyFieldsVisible == null ? SHOW_EMPTY_FIELDS_BY_DEFAULT : emptyFieldsVisible;
     }
 
     public ViewConfig emptyFieldsVisible(Boolean visible) {

@@ -177,13 +177,8 @@ public final class RenderExecutor {
         List<Decision> out = new ArrayList<>();
         for (ObjectPlan.FieldPlan field : level.plan().body()) {
             RenderSink.Occurrence at = owner.field(field.name(), field.label());
-            Object value = level.fields().read(field.name());
-            if (value == null || !level.config().showsEmptyFields()
-                    && emptyFieldValue(value)) {
-                out.add(skip(at, field, RenderSink.SkipReason.ABSENT));
-            } else {
-                out.add(decide(field, field.representation(), value, at, false, ancestors));
-            }
+            out.add(field(field, level.fields().read(field.name()), at, ancestors,
+                    level.config().showsEmptyFields()));
         }
         for (FieldRef unticked : level.plan().unticked()) {
             out.add(skip(owner.field(unticked.name(), unticked.label()), null,
@@ -197,6 +192,9 @@ public final class RenderExecutor {
     public Decision field(ObjectPlan.FieldPlan field, Object value,
                           RenderSink.Occurrence at, Set<?> ancestors,
                           boolean showEmptyFields) {
+        // A declared collection may have no stored value. Its empty presentation
+        // is the same as for a stored zero-member collection.
+        if (value == null && field.representation() == Representation.COLLECTION) value = List.of();
         if (value == null || !showEmptyFields && emptyFieldValue(value)) {
             return skip(at, field, RenderSink.SkipReason.ABSENT);
         }

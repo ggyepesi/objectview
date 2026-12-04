@@ -98,7 +98,7 @@ public class ViewConfigEditor extends JPanel {
     private final JCheckBox rootsFoldedBox =
             new JCheckBox("Top-level cards: captions only");
     private final JCheckBox emptyFieldsBox =
-            new JCheckBox("Show empty fields", true);
+            new JCheckBox("Show empty fields");
     private final JPanel rootsFoldedBar =
             new JPanel(new FlowLayout(FlowLayout.LEFT));
     private boolean offersRootsFolded;
@@ -232,8 +232,7 @@ public class ViewConfigEditor extends JPanel {
         rootsFoldedBar.add(rootsFoldedBox);
         emptyFieldsBox.setToolTipText(
                 "Show selected blank values and collections with zero members.");
-        emptyFieldsBox.setSelected(enteredConfig.emptyFieldsVisible() == null
-                || enteredConfig.showsEmptyFields());
+        emptyFieldsBox.setSelected(enteredConfig.showsEmptyFields());
         emptyFieldsBox.addActionListener(e -> fireConfigChanged());
         rootsFoldedBar.add(emptyFieldsBox);
         rootsFoldedBar.setVisible(false);
@@ -476,8 +475,7 @@ public class ViewConfigEditor extends JPanel {
         if (enteredConfig.rootsFolded() != null) {
             rootsFoldedBox.setSelected(enteredConfig.rootsFolded());
         }
-        emptyFieldsBox.setSelected(enteredConfig.emptyFieldsVisible() == null
-                || enteredConfig.showsEmptyFields());
+        emptyFieldsBox.setSelected(enteredConfig.showsEmptyFields());
         this.hiddenFields = hidden == null ? Set.of() : Set.copyOf(hidden);
         this.rowSource = ConfigFieldRowSource.INSTANCE;
         this.expandedPaths.clear();
@@ -1295,8 +1293,7 @@ public class ViewConfigEditor extends JPanel {
         Boolean stored = enteredConfig == null ? null : enteredConfig.rootsFolded();
         rootsFoldedBox.setSelected(stored != null ? stored : viewDefault);
         emptyFieldsBox.setSelected(enteredConfig == null
-                || enteredConfig.emptyFieldsVisible() == null
-                || enteredConfig.showsEmptyFields());
+                ? ViewConfig.SHOW_EMPTY_FIELDS_BY_DEFAULT : enteredConfig.showsEmptyFields());
         offersRootsFolded = true;
         rootsFoldedBar.setVisible(true);
     }

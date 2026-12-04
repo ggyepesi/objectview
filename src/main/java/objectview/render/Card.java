@@ -342,7 +342,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
             RenderContext renderContext,
             boolean fill,
             boolean showFieldName) {
-        if (owner == null || field == null || value == null) return null;
+        if (owner == null || field == null) return null;
         FieldPath at = fieldPath == null ? FieldPath.ROOT : fieldPath;
         Card renderer = new Card(owner, ownerConfig, renderContext, fill, at.parent());
         // The column's child config, rewritten against the field's own shape when it

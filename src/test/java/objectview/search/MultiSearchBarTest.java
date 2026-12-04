@@ -165,8 +165,8 @@ class MultiSearchBarTest {
         checkbox(bar, "Show empty fields").doClick();
         checkbox(bar, "Top-level captions only").doClick();
 
-        assertFalse(first.viewEditor().emptyFieldsVisibleChoice());
-        assertFalse(second.viewEditor().emptyFieldsVisibleChoice());
+        assertTrue(first.viewEditor().emptyFieldsVisibleChoice());
+        assertTrue(second.viewEditor().emptyFieldsVisibleChoice());
         assertTrue(first.viewEditor().rootsFoldedChoice());
         assertTrue(second.viewEditor().rootsFoldedChoice());
     }

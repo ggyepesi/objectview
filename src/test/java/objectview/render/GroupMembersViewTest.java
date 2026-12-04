@@ -23,7 +23,9 @@ import java.awt.Component;
 import java.awt.Container;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.prefs.Preferences;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -366,6 +368,82 @@ class GroupMembersViewTest {
         assertEquals(vanir, groupAt(tree, 1));
     }
 
+    @Test void aRememberedFocusShowsOneBranchAndLinksCanRevealAnAncestor() throws Exception {
+        var preferences = Preferences.userNodeForPackage(getClass()).node(UUID.randomUUID().toString());
+        try {
+            EdtTests.onEdt(() -> {
+                Group root = new Group("All");
+                Group parent = root.getOrCreateChild("Parent");
+                Group branch = parent.getOrCreateChild("Branch");
+                Group child = branch.getOrCreateChild("Child");
+                root.getOrCreateChild("Other branch");
+                var view = new GroupView(root);
+                view.enableFocus(preferences);
+                var outline = (GroupTreeView) view.getMainPanel();
+                assertTrue(outline.selectGroup(branch, false));
+                buttons(outline, "Focus on group").get(0).doClick();
+                assertEquals(branch, groupAt(outline, 0));
+                assertEquals(child, groupAt(outline, 1));
+                assertEquals(branch, outline.selectedGroup());
+                findToggle(outline, "Sort groups by name").doClick();
+                assertEquals(branch, groupAt(outline, 0));
+
+                // This is the reveal used by an ordinary group-entity reference.
+                assertTrue(outline.setGroupDetailsExpanded(parent, true));
+                assertEquals(root, groupAt(outline, 0));
+                assertEquals(parent, outline.selectedGroup());
+                buttons(outline, "Return to Branch").get(0).doClick();
+                assertEquals(branch, groupAt(outline, 0));
+                buttons(outline, "Show full outline").get(0).doClick();
+                assertEquals(root, groupAt(outline, 0));
+
+                Group reloaded = new Group("All");
+                Group reloadedBranch = reloaded.getOrCreateChild("Parent").getOrCreateChild("Branch");
+                var next = new GroupView(reloaded);
+                next.enableFocus(preferences);
+                var reopened = (GroupTreeView) next.getMainPanel();
+                assertEquals(reloadedBranch, groupAt(reopened, 0));
+                assertEquals(reloadedBranch, reopened.selectedGroup());
+                buttons(reopened, "Clear focus").get(0).doClick();
+                assertEquals(reloaded, groupAt(reopened, 0));
+                var full = new GroupView(reloaded);
+                full.enableFocus(preferences);
+                assertEquals(reloaded, groupAt((GroupTreeView) full.getMainPanel(), 0));
+            });
+        } finally {
+            preferences.removeNode();
+        }
+    }
+
+    @Test void aFocusedGroupThatLeavesTheOutlineIsNoLongerOffered() throws Exception {
+        var preferences = Preferences.userNodeForPackage(getClass()).node(UUID.randomUUID().toString());
+        try {
+            EdtTests.onEdt(() -> {
+                OrderedGroup root = new OrderedGroup("All");
+                OrderedGroup branch = root.child("Branch");
+                root.child("Other branch");
+                var outline = new GroupTreeView(root);
+                outline.enableFocus(preferences);
+                assertTrue(outline.selectGroup(branch, false));
+                buttons(outline, "Focus on group").get(0).doClick();
+                assertEquals(branch, groupAt(outline, 0));
+
+                root.drop("Branch");
+                findToggle(outline, "Sort groups by name").doClick();
+
+                assertEquals(root, groupAt(outline, 0));
+                assertTrue(buttons(outline, "Show full outline").stream().noneMatch(Component::isVisible),
+                        "there is no focused branch left to switch from or return to");
+                assertTrue(buttons(outline, "Return to Branch").stream().noneMatch(Component::isVisible));
+                assertTrue(buttons(outline, "Clear focus").stream().noneMatch(Component::isVisible));
+                assertFalse(preferences.get("group", "").isEmpty(),
+                        "the remembered choice applies again if the group comes back");
+            });
+        } finally {
+            preferences.removeNode();
+        }
+    }
+
     @Test void eachParentCanExpandTheSameTaxonAndItsChildren() {
         EdtTests.onEdt(() -> {
             OrderedGroup root = new OrderedGroup("Taxa");
@@ -575,6 +653,7 @@ class GroupMembersViewTest {
             return child;
         }
         private void linkChild(OrderedGroup child) { putChild(child); }
+        private void drop(String name) { removeChild(name); }
     }
 
     private static final class Item extends ViewableAdapter {

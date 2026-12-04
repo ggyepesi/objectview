@@ -31,6 +31,7 @@ import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -39,7 +40,10 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.prefs.Preferences;
 
 /**
  * Compact hierarchical navigation for {@link ViewableGroup}s.
@@ -66,6 +70,12 @@ public class GroupTreeView extends JPanel {
     private final JLabel matchStatus = new JLabel(" ");
     private final JToggleButton sortByName = new JToggleButton("Sort groups by name");
     private final JLabel status;
+    private DefaultMutableTreeNode fullRoot;
+    private ViewableGroup<?> focusGroup;
+    private Preferences focusPreferences;
+    private JButton focusSelected;
+    private JButton toggleFocus;
+    private JButton clearFocus;
     private Consumer<ViewableGroup<?>> showGroupHandler;
     private Consumer<ViewableGroup<?>> selectionHandler;
     private Consumer<List<ViewableGroup<?>>> selectionSetHandler = ignored -> {};
@@ -91,7 +101,8 @@ public class GroupTreeView extends JPanel {
             if (detailsExpanded) showDetails(selectedGroup());
         });
 
-        tree = new JTree(new DefaultTreeModel(buildNode(rootGroup, false)));
+        fullRoot = buildNode(rootGroup, false);
+        tree = new JTree(new DefaultTreeModel(fullRoot));
         tree.setRootVisible(true);
         tree.setShowsRootHandles(true);
         tree.setToggleClickCount(1);
@@ -106,6 +117,7 @@ public class GroupTreeView extends JPanel {
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         tree.addTreeSelectionListener(event -> {
             ViewableGroup<?> selected = selectedGroup();
+            updateFocusControls();
             if (detailsExpanded) showDetails(selected);
             if (selectionHandler != null) selectionHandler.accept(selected);
             selectionSetHandler.accept(selectedGroups());
@@ -282,11 +294,108 @@ public class GroupTreeView extends JPanel {
 
     private void rebuildTree() {
         ViewableGroup<?> selected = selectedGroup();
-        tree.setModel(new DefaultTreeModel(buildNode(rootGroup, sortByName.isSelected())));
+        boolean focused = isFocused();
+        fullRoot = buildNode(rootGroup, sortByName.isSelected());
+        DefaultMutableTreeNode focusNode = focused
+                ? findNode(fullRoot, group -> group == focusGroup) : null;
+        // A focused group that is no longer in the outline cannot be returned to. Forget it
+        // for this view; the saved preference stays so it applies again if the group returns.
+        if (focusGroup != null && findNode(fullRoot, group -> group == focusGroup) == null) {
+            focusGroup = null;
+        }
+        installRoot(focusNode == null ? fullRoot : focusNode, selected);
+        updateGroupSearch();
+    }
+
+    private void installRoot(DefaultMutableTreeNode root, ViewableGroup<?> selected) {
+        // Keep the full outline intact. Swing uses paths relative to its current root.
+        ((DefaultTreeModel) tree.getModel()).setRoot(root == null ? fullRoot : root);
         tree.expandRow(0);
         expandInitiallyVisibleNodes();
-        if (selected == null || !selectGroup(selected, false)) tree.setSelectionRow(0);
-        updateGroupSearch();
+        TreePath selection = pathFor(selected);
+        if (selection == null) {
+            tree.setSelectionRow(0);
+        } else {
+            tree.setSelectionPath(selection);
+            tree.scrollPathToVisible(selection);
+        }
+        updateFocusControls();
+    }
+
+    /** Enables a reader-controlled starting group. The optional preferences are scoped by the host. */
+    public void enableFocus(Preferences preferences) {
+        if (focusSelected != null) return;
+        focusPreferences = preferences;
+        focusSelected = addControl("Focus on group", () -> changeFocus(selectedGroup()));
+        focusSelected.setToolTipText("Show only the selected group and its descendants");
+        toggleFocus = addControl("Show full outline", () -> {
+            if (isFocused()) showOutline(fullRoot, focusGroup);
+            else showFocus();
+        });
+        clearFocus = addControl("Clear focus", () -> changeFocus(null));
+        clearFocus.setToolTipText("Open the full outline next time");
+        String remembered = readFocus();
+        if (!remembered.isEmpty()) {
+            var node = findNode(fullRoot, group -> remembered.equals(focusKey(group)));
+            if (node != null && node != fullRoot) {
+                focusGroup = getViewableGroup(node);
+                showFocus();
+            }
+        }
+        updateFocusControls();
+    }
+
+    private void changeFocus(ViewableGroup<?> group) {
+        focusGroup = group;
+        if (focusPreferences != null) {
+            try {
+                if (group == null) focusPreferences.remove("group");
+                else focusPreferences.put("group", focusKey(group));
+            } catch (RuntimeException unavailable) {
+                // The in-memory focus still works without local preferences.
+            }
+        }
+        if (group == null) showOutline(fullRoot, selectedGroup());
+        else showFocus();
+    }
+
+    private String readFocus() {
+        try {
+            return focusPreferences == null ? "" : focusPreferences.get("group", "");
+        } catch (RuntimeException unavailable) {
+            return "";
+        }
+    }
+
+    private static String focusKey(ViewableGroup<?> group) {
+        var identity = RenderContext.identityOf(group);
+        if (identity == null) return "";
+        return UUID.nameUUIDFromBytes((identity.type() + '\0' + identity.identifier())
+                .getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private void showFocus() {
+        var node = findNode(fullRoot, group -> group == focusGroup);
+        if (node != null) showOutline(node, focusGroup);
+    }
+
+    private void showOutline(DefaultMutableTreeNode root, ViewableGroup<?> selected) {
+        groupSearch.setText("");
+        installRoot(root, selected);
+    }
+
+    private boolean isFocused() {
+        return tree.getModel().getRoot() != fullRoot;
+    }
+
+    private void updateFocusControls() {
+        if (clearFocus == null) return;
+        ViewableGroup<?> selected = selectedGroup();
+        focusSelected.setEnabled(selected != null && selected != rootGroup && selected != focusGroup);
+        toggleFocus.setVisible(focusGroup != null);
+        clearFocus.setVisible(focusGroup != null);
+        if (focusGroup != null) toggleFocus.setText(isFocused()
+                ? "Show full outline" : "Return to " + focusGroup.getDisplayName());
     }
 
     private void updateGroupSearch() {
@@ -338,7 +447,7 @@ public class GroupTreeView extends JPanel {
             DefaultMutableTreeNode node = (DefaultMutableTreeNode) nodes.nextElement();
             ViewableGroup<?> group = getViewableGroup(node);
             if (group != null && group.initiallyExpanded()) {
-                tree.expandPath(new TreePath(node.getPath()));
+                tree.expandPath(treePath(node));
             }
         }
     }
@@ -494,6 +603,11 @@ public class GroupTreeView extends JPanel {
     /** Select and optionally show a group by identity. */
     public boolean selectGroup(ViewableGroup<?> target, boolean show) {
         TreePath path = pathFor(target);
+        if (path == null && isFocused() && findNode(fullRoot, group -> group == target) != null) {
+            showOutline(fullRoot, target);
+            if (show && showGroupHandler != null) showGroupHandler.accept(target);
+            return true;
+        }
         if (path == null) return false;
         tree.setSelectionPath(path);
         tree.scrollPathToVisible(path);
@@ -535,11 +649,20 @@ public class GroupTreeView extends JPanel {
 
     private TreePath pathFor(ViewableGroup<?> target) {
         if (target == null) return null;
-        java.util.Enumeration<?> nodes = ((DefaultMutableTreeNode) tree.getModel().getRoot())
-                .breadthFirstEnumeration();
+        var node = findNode((DefaultMutableTreeNode) tree.getModel().getRoot(), group -> group == target);
+        return node == null ? null : treePath(node);
+    }
+
+    private TreePath treePath(DefaultMutableTreeNode node) {
+        return new TreePath(((DefaultTreeModel) tree.getModel()).getPathToRoot(node));
+    }
+
+    private DefaultMutableTreeNode findNode(DefaultMutableTreeNode root,
+            Predicate<ViewableGroup<?>> matches) {
+        java.util.Enumeration<?> nodes = root.breadthFirstEnumeration();
         while (nodes.hasMoreElements()) {
             DefaultMutableTreeNode node = (DefaultMutableTreeNode) nodes.nextElement();
-            if (getViewableGroup(node) == target) return new TreePath(node.getPath());
+            if (matches.test(getViewableGroup(node))) return node;
         }
         return null;
     }

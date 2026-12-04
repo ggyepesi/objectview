@@ -335,13 +335,20 @@ public final class ViewableColumnsView
     private JComponent renderResolvedCell(
             Viewable root, PathInfo column,
             ResolvedFieldPath resolved, ViewConfig rootConfig) {
-        List<ResolvedFieldPath.Occurrence> present = resolved.occurrences().stream()
+        var occurrences = resolved.occurrences();
+        Object sourceContainer = resolved.primaryContainer();
+        if (sourceContainer == null && occurrences.size() == 1) {
+            var occurrence = occurrences.get(0);
+            return occurrence.field() == null ? null
+                    : renderOccurrence(root, column.path(), occurrence, rootConfig);
+        }
+
+        List<ResolvedFieldPath.Occurrence> present = occurrences.stream()
                 .filter(occurrence -> occurrence.field() != null
                         && occurrence.value() != null)
                 .toList();
         if (present.isEmpty()) return null;
 
-        Object sourceContainer = resolved.primaryContainer();
         boolean directValue = present.size() == 1
                 && (sourceContainer == null
                 || sourceContainer == present.get(0).value());
@@ -379,13 +386,13 @@ public final class ViewableColumnsView
             Viewable root, FieldPath path,
             ResolvedFieldPath.Occurrence occurrence,
             ViewConfig rootConfig) {
-        if (linkedProjection && path.size() == 1 && occurrence.field().role() == FieldRole.DISPLAY
+        boolean hasCaption = occurrence.value() != null && occurrence.field().role() == FieldRole.DISPLAY;
+        if (linkedProjection && path.size() == 1 && hasCaption
                 && context.isTopLevel(root)) {
             return new ReferenceRow("", path, root, context, rootConfig, root.getDisplayName(),
                     false, true, false, occurrence.value(), path.leaf(), null);
         }
-        if (occurrence.field().role() == objectview.field.FieldRole.DISPLAY
-                && path.size() > 1
+        if (hasCaption && path.size() > 1
                 && occurrence.renderOwner() != null) {
             FieldPath objectPath = path.parent();
             ViewConfig objectConfig = configAtPath(rootConfig, objectPath);
