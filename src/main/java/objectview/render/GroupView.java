@@ -10,6 +10,7 @@ import objectview.viewconfig.FieldTypeSource;
 import javax.swing.*;
 import javax.swing.tree.DefaultMutableTreeNode;
 import java.awt.*;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -20,6 +21,7 @@ public class GroupView extends JPanel {
     private final GroupTreeView treeView;
     private final Viewable fieldConfigurationSample;
     private final FieldTypeSource fieldTypes;
+    private final List<SearchPanel.SubtypeConfig> subtypeConfigs;
     private Consumer<ViewableGroup<?>> showGroupObserver = ignored -> { };
     private SearchableView activeMemberView;
     private SearchPanel.ConfigState memberConfig;
@@ -38,7 +40,14 @@ public class GroupView extends JPanel {
     }
 
     public GroupView(ViewableGroup<?> rootGroup, RenderContext renderContext, String memberClass) {
-        this(rootGroup, null, null, null, null, renderContext, memberClass);
+        this(rootGroup, renderContext, memberClass, null, null, List.of());
+    }
+
+    public GroupView(ViewableGroup<?> rootGroup, RenderContext renderContext, String memberClass,
+                     Viewable fieldConfigurationSample, FieldTypeSource fieldTypes,
+                     List<SearchPanel.SubtypeConfig> subtypeConfigs) {
+        this(rootGroup, fieldConfigurationSample, fieldTypes, null, null, renderContext,
+                memberClass, subtypeConfigs);
     }
 
     /** {@code fieldSchemas}: an instance's own schema; {@code typeSchemas}: a declared
@@ -51,7 +60,7 @@ public class GroupView extends JPanel {
             java.util.function.Function<String, FieldSchema> typeSchemas) {
         this(rootGroup, fieldConfigurationSample, fieldTypes, fieldSchemas, typeSchemas,
                 new RenderContext(), fieldConfigurationSample == null
-                        ? "" : fieldConfigurationSample.typeName());
+                        ? "" : fieldConfigurationSample.typeName(), List.of());
     }
 
     private GroupView(
@@ -60,10 +69,11 @@ public class GroupView extends JPanel {
             FieldTypeSource fieldTypes,
             java.util.function.Function<Viewable, FieldSchema> fieldSchemas,
             java.util.function.Function<String, FieldSchema> typeSchemas,
-            RenderContext renderContext, String memberClass) {
+            RenderContext renderContext, String memberClass, List<SearchPanel.SubtypeConfig> subtypeConfigs) {
         super(new BorderLayout());
         this.fieldConfigurationSample = fieldConfigurationSample;
         this.fieldTypes = fieldTypes;
+        this.subtypeConfigs = List.copyOf(subtypeConfigs);
         if (fieldSchemas != null) renderContext.setFieldSchemaResolver(fieldSchemas);
         if (typeSchemas != null) renderContext.setTypeSchemaResolver(typeSchemas);
         renderContext.setInPlaceNavigation(true);
@@ -100,6 +110,7 @@ public class GroupView extends JPanel {
         activeMemberView = SearchableView.builder(group.getMembers())
                 .sample(fieldConfigurationSample)
                 .fieldTypes(fieldTypes)
+                .subtypeConfigs(subtypeConfigs)
                 .renderContext(renderContext)
                 .columns(2)
                 .configState(memberConfig)
