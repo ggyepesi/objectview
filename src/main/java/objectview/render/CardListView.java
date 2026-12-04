@@ -47,6 +47,7 @@ public class CardListView {
     // reference click can navigate to a card in a sibling view.
     private RenderContext sharedContext;
     private boolean inPlaceNavigation;
+    private boolean linkedProjection;
     private Viewable fieldConfigurationSample;
     private FieldTypeSource fieldTypes;
 
@@ -69,6 +70,11 @@ public class CardListView {
      */
     public void setInPlaceNavigation(boolean inPlaceNavigation) {
         this.inPlaceNavigation = inPlaceNavigation;
+    }
+
+    /** These cards link to top-level instances owned by another section. */
+    public void setLinkedProjection(boolean linkedProjection) {
+        this.linkedProjection = linkedProjection;
     }
 
     /** Authoritative fields for the window's Search/Sort/View configuration. */
@@ -133,7 +139,7 @@ public class CardListView {
         // Register every viewable as top-level up front, so a reference chip
         // navigates (isTopLevel is data-based, not panel-based) even to a card
         // that hasn't been built yet; the resolver builds it on demand.
-        context.addTopLevels(viewables);
+        if (!linkedProjection) context.addTopLevels(viewables);
 
         // Virtualized: only the cards in (or near) the viewport are built. Scroll,
         // sort and re-layout are O(visible), not O(N), so it stays fast at tens of
@@ -195,9 +201,10 @@ public class CardListView {
         detachContextRegistrations();
         VirtualizedCardList list = virtualList;
         RenderContext renderContext = context;
-        topLevelResolver = o ->
-                o instanceof Viewable q ? list.buildIfNeeded(q) : null;
-        renderContext.addTopLevelResolver(topLevelResolver);
+        if (!linkedProjection) {
+            topLevelResolver = o -> o instanceof Viewable q ? list.buildIfNeeded(q) : null;
+            renderContext.addTopLevelResolver(topLevelResolver);
+        }
         // Collapsible cards toggle by rebuilding the one card fresh (factory-driven),
         // so it re-measures at its new size instead of growing in place.
         cardToggleHandler = q -> {
@@ -304,10 +311,9 @@ public class CardListView {
             }
         }
 
-        Card panel =
-                new Card(q, cfg, context, false);
-
-        context.registerTopLevel(q, panel);
+        Card panel = linkedProjection ? Card.linkedProjection(q, cfg, context)
+                : new Card(q, cfg, context, false);
+        if (!linkedProjection) context.registerTopLevel(q, panel);
 
         tuneCardSize(panel);
 
@@ -336,7 +342,7 @@ public class CardListView {
         if (context == null) {
             context = resolveContext();
         }
-        context.addTopLevel(q);
+        if (!linkedProjection) context.addTopLevel(q);
 
         virtualList.appendItem(q);
 
@@ -451,14 +457,8 @@ public class CardListView {
     }
 
     private RenderContext resolveContext() {
-        RenderContext c =
-                sharedContext != null
-                        ? sharedContext
-                        : new RenderContext(viewables);
-
-        if (sharedContext != null) {
-            c.addTopLevels(viewables);
-        }
+        RenderContext c = sharedContext != null ? sharedContext : new RenderContext();
+        if (!linkedProjection) c.addTopLevels(viewables);
 
         if (inPlaceNavigation) {
             c.setInPlaceNavigation(true);

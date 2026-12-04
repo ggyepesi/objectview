@@ -12,7 +12,6 @@ import objectview.field.FieldPath;
 import objectview.field.FieldRef;
 import objectview.field.FieldSet;
 import objectview.field.FieldProperties;
-import objectview.plan.Disclosure;
 import objectview.plan.DecisionRenderer;
 import objectview.plan.ObjectPlan;
 import objectview.plan.PlanResolver;
@@ -95,9 +94,6 @@ public class Card extends JPanel implements RenderedInstanceHost {
     private static final int INLINE_VIRTUALIZATION_THRESHOLD = 200;
     private static final int INLINE_VIRTUAL_HEIGHT = 520;
 
-    // A complex collection/map field renders under one collapsible header.
-    // Ordinary collections start folded; singleton media and explicitly inline
-    // content supply their established visible-by-default presentation policy.
     private final Viewable viewable;
     private final ViewConfig config;
     private final boolean fill;
@@ -371,6 +367,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
                  RenderContext context,
                  boolean fill,
                  FieldPath path) {
+        this.linkTitle = false;
         this.viewable = owner;
         this.renderContext = context == null ? new RenderContext() : context;
         this.config = literal(owner, config, this.renderContext);
@@ -520,8 +517,33 @@ public class Card extends JPanel implements RenderedInstanceHost {
                 JComponent compiledView,
                 boolean suppressTitle,
                 boolean embedTopLevel) {
+        this(visited, ancestors, renderContext, rootRender, viewable, config, fill, path,
+                objectPath, compiledView, suppressTitle, embedTopLevel, false);
+    }
+
+    static Card linkedProjection(Viewable value, ViewConfig config, RenderContext context) {
+        return new Card(identitySetOf(), identitySetOf(), context, true, value, config,
+                false, FieldPath.ROOT, null, null, false, false, true);
+    }
+
+    private final boolean linkTitle;
+
+    private Card(Set<Object> visited,
+                Set<Object> ancestors,
+                RenderContext renderContext,
+                boolean rootRender,
+                Viewable viewable,
+                ViewConfig config,
+                boolean fill,
+                FieldPath path,
+                List<Viewable> objectPath,
+                JComponent compiledView,
+                boolean suppressTitle,
+                boolean embedTopLevel,
+                boolean linkTitle) {
         this.suppressTitle = suppressTitle;
         this.embedTopLevel = embedTopLevel;
+        this.linkTitle = linkTitle;
         RenderStats.panel(viewable);
         // addMouseListener(new DeepComponentInspector());
 
@@ -703,7 +725,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
 
         renderedConfiguredContent = true;
 
-        add(createTitleHeader(viewable),
+        add(createTitleHeader(viewable, linkTitle && renderContext.isTopLevel(viewable)),
                 GridBagUtils.weighted(
                         0, 0,
                         1.0, 0.0,
@@ -769,7 +791,11 @@ public class Card extends JPanel implements RenderedInstanceHost {
         titleLabel.putClientProperty(FieldProperties.FIELD_PATH_PROPERTY,
                 path.append(captionKey()));
 
-        if (renderContext.selectionEnabled()) {
+        if (linkTitle && renderContext.isTopLevel(viewable) && config.isAddListener()) {
+            titleLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            titleLabel.setToolTipText("Click to open the instance");
+            addFocusTopLevelListener(titleLabel, viewable);
+        } else if (renderContext.selectionEnabled()) {
             titleLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             titleLabel.setToolTipText(renderContext.multipleSelectionEnabled()
                     ? "Click to select · Ctrl/Cmd-click to toggle · Shift-click for a range"
@@ -800,10 +826,6 @@ public class Card extends JPanel implements RenderedInstanceHost {
         if (decoration != null) {
             header.add(decoration, BorderLayout.EAST);
         }
-    }
-
-    private JComponent createTitleHeader(Viewable q) {
-        return createTitleHeader(q, false);
     }
 
     /** Right-click on a root card's title offers "Expand all below" / "Collapse all
@@ -837,7 +859,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
         boolean hostActivation = rootRender && renderContext != null
                 && renderContext.canActivate(q);
         titleLabel.setToolTipText(focusTopLevel
-                ? "Click to focus existing panel"
+                ? "Click to open the instance"
                 : hostActivation
                         ? "Double-click to activate"
                         : "Double-click to open full view");
@@ -854,7 +876,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
         // to fill): a single click on the card's name selects it — the render
         // context tracks the one selected object, repaints the affected cards, and
         // notifies listeners. Double-click still opens the detail view below.
-        if (renderContext != null && renderContext.selectionEnabled()) {
+        if (!focusTopLevel && renderContext != null && renderContext.selectionEnabled()) {
             // Only promise the gesture this view actually offers.
             String doubleClick = hostActivation ? "activate" : "open";
             titleLabel.setToolTipText(renderContext.multipleSelectionEnabled()
@@ -1192,7 +1214,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
         return nested.hasRenderedConfiguredContent() ? nested : null;
     }
 
-    /** {@code label (size)} at once; members only when open. */
+    /** A single value inline, or a counted header with a lazy body. */
     private JComponent paintCollection(RenderExecutor.Decision decision, String label,
                                        Set<Object> ancestors) {
         Object value = decision.value();
@@ -1200,8 +1222,25 @@ public class Card extends JPanel implements RenderedInstanceHost {
         path.addAll(ancestors);
         return CollapsibleFieldRenderer.create(
                 label, decision.at().path(), value, value, decision.size(),
-                decision.open(), Disclosure.initiallyOpen(value),
-                renderContext, () -> collectionBody(decision, path));
+                decision.open(), renderContext.executor().collectionStartsOpen(decision.at().path()),
+                renderContext, () -> collectionBody(decision, path),
+                () -> inlineCollectionMember(decision, label, path));
+    }
+
+    private JComponent inlineCollectionMember(RenderExecutor.Decision decision, String label,
+            Set<Object> ancestors) {
+        FieldPath path = decision.at().path();
+        if (decision.value() instanceof Map<?, ?> map) {
+            JComponent plain = ValueRenderer.plainMap(label, path, map);
+            return plain != null ? plain : wrapObjectField(label, path, mapBody(decision, map, ancestors));
+        }
+        Object value = RenderExecutor.members(decision.value()).iterator().next();
+        var member = renderContext.executor().member(decision.field(), value,
+                decision.at().member(0), ancestors);
+        JComponent rendered = paint(member, label, ancestors);
+        if (rendered == null) return new TextRow(label, path, List.of());
+        if (value instanceof Viewable instance) registerRenderedMember(rendered, path, instance, rendered);
+        return rendered;
     }
 
     private JComponent collectionBody(RenderExecutor.Decision decision, Set<Object> ancestors) {
@@ -1393,6 +1432,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
     private void updateInlineCollections(
             Container parent, java.util.IdentityHashMap<Viewable, Boolean> changed) {
         for (Component component : parent.getComponents()) {
+            CollapsibleFieldRenderer.refreshInlinePresentation(component, changed.keySet());
             Component descendInto = component;
             if (component instanceof JPanel panel
                     && panel.getClientProperty(INLINE_ITEMS) instanceof Collection<?> items) {
@@ -1535,6 +1575,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
 
     private static void refreshCollectionHeaderCounts(Container parent) {
         for (Component component : parent.getComponents()) {
+            CollapsibleFieldRenderer.refreshInlinePresentation(component, Set.of());
             if (component instanceof CollectionHeader header) {
                 header.refreshCount();
             }

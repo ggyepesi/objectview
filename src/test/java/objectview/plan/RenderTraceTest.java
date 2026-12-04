@@ -145,18 +145,16 @@ class RenderTraceTest {
         position.addField("superClasses", ViewConfig.inheriting(position));
         ViewConfig config = person(offices(field("position", position)));
         Object superClasses = h.kingOfMercia.dynamicFieldValues().get("superClasses");
-        // Each level is one click (#398): the position, its list, then the member.
+        // The singleton has no disclosure of its own. The position and member can still fold.
         MockDisclosure disclosure = opened()
                 .expand(h.kingOfMercia)
-                .expand(superClasses)
                 .expand(((java.util.List<?>) superClasses).get(0));
 
         String trace = render(config, disclosure, notTopLevel());
 
         assertTrue(trace.contains(String.join("\n",
-                "        COLLECTION offices[0].position.superClasses (1) open",
-                "          OBJECT offices[0].position.superClasses[0] caption=\"monarch\" open",
-                "            COLLECTION offices[0].position.superClasses[0].superClasses (0) folded")),
+                "        OBJECT offices[0].position.superClasses[0] caption=\"monarch\" open",
+                "          COLLECTION offices[0].position.superClasses[0].superClasses (0) folded")),
                 trace);
     }
 

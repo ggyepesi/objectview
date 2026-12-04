@@ -36,14 +36,13 @@ class MediaCollectionCardTest {
     }
 
     @Test
-    void oneImageRemainsImmediatelyVisibleInsideItsCountedCollection() {
+    void oneImageIsImmediatelyVisibleWithoutACollectionHeader() {
         Gallery gallery = new Gallery(List.of(image("only")));
 
         Card card = new Card(gallery, ViewConfig.of(Gallery.class), false);
 
         List<CollectionHeader> headers = descendants(card, CollectionHeader.class);
-        assertEquals(1, headers.size());
-        assertTrue(headers.get(0).isExpanded());
+        assertTrue(headers.isEmpty());
         assertEquals(1, descendants(card, ImagePane.class).size());
     }
 

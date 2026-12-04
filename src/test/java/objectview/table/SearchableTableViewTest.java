@@ -9,6 +9,7 @@ import objectview.field.ViewableFieldPaths;
 import objectview.media.ImagePane;
 import objectview.media.MediaValue;
 import objectview.render.RenderingMode;
+import objectview.render.RenderContext;
 import objectview.render.LinkRow;
 import objectview.render.CollectionHeader;
 import objectview.render.ReferenceRow;
@@ -43,6 +44,43 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * card path's value components (an image is an {@link ImagePane}, never its label text).
  */
 class SearchableTableViewTest {
+
+    @Test void singletonValuesAreInlineInBothCardsAndTableCells() {
+        Item single = item("single", List.of("alpha"));
+        Item several = item("several", List.of("alpha", "beta"));
+        ViewConfig config = ViewConfig.of(Item.class);
+        config.setAllFields(false);
+        config.addField("tags", ViewConfig.leaf());
+        var view = SearchableView.builder(List.of(single, several)).mode(RenderingMode.TABLE)
+                .sample(single).configState(new SearchPanel.ConfigState(null, null, config)).build();
+        var table = view.table();
+        var singleRow = table.row(single);
+        assertTrue(values(singleRow).contains("alpha"), values(singleRow));
+        assertNull(find(singleRow, CollectionHeader.class));
+        assertNotNull(find(table.row(several), CollectionHeader.class));
+
+        var card = new objectview.render.Card(single, config, false);
+        assertNotNull(find(card, TextRow.class));
+        assertNull(find(card, CollectionHeader.class));
+        view.dispose();
+    }
+
+    @Test void linkedProjectionTitlesNavigateWithoutTakingOwnershipOfTheInstance() {
+        Item item = item("one", List.of());
+        var context = new RenderContext();
+        var primary = new JPanel();
+        var host = new JPanel();
+        host.add(primary);
+        context.registerTopLevel(item, primary);
+        var projection = SearchableView.builder(List.of(item)).renderContext(context)
+                .mode(RenderingMode.TABLE).linkedProjection(true).build();
+        var row = projection.table().row(item);
+
+        assertNotNull(find(row, ReferenceRow.class));
+        assertTrue(context.focusTopLevel(item));
+        assertNotNull(primary.getBorder(), "Navigation must flash the primary card");
+        projection.dispose();
+    }
 
     @Test void viewConfigDefinesColumnsAndRawRowsRemainTheData() {
         Item first = item("one", List.of("alpha", "beta"));

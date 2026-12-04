@@ -649,7 +649,7 @@ class VirtualSearchHighlightTest {
 
             JComponent thirdRow = view.search().currentHitRow();
             assertTrue(thirdRow instanceof objectview.render.TextRow);
-            assertEquals("• " + third, ((objectview.render.TextRow) thirdRow)
+            assertEquals(third, ((objectview.render.TextRow) thirdRow)
                             .selectedOccurrenceValue());
             assertFalse(containsLineBorderColor(
                             materialize(view, next).getBorder(),
@@ -774,7 +774,7 @@ class VirtualSearchHighlightTest {
             Element item = new Element("resonant");
             item.details = List.of(new Detail("resonant"));
             Element another = new Element("other");
-            another.details = List.of(new Detail("resonant"));
+            another.details = List.of(new Detail("resonant"), new Detail("unrelated"));
             String display = objectview.field.ViewableContractFieldSet.DISPLAY_KEY;
             objectview.viewconfig.ViewConfig detail =
                     objectview.viewconfig.ViewConfig.of(Detail.class);

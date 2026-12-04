@@ -34,6 +34,7 @@ public final class GroupMembersView extends JPanel {
     private boolean disposed;
     private Consumer<ViewableGroup<?>> selectionHandler = ignored -> {};
     private String memberClassCaption;
+    private boolean groupScope;
     /** The group whose member component is installed now. This is deliberately
      * separate from tree selection when showing members requires an explicit action. */
     private ViewableGroup<?> shownGroup;
@@ -63,6 +64,15 @@ public final class GroupMembersView extends JPanel {
             double resizeWeight,
             boolean showOnSelection,
             RenderContext renderContext) {
+        this(root, memberView, orientation, membersFirst, resizeWeight, showOnSelection,
+                renderContext, false);
+    }
+
+    /** With linked member cards, the main instance sections own member navigation. */
+    GroupMembersView(ViewableGroup<?> root,
+            Function<ViewableGroup<?>, JComponent> memberView, int orientation,
+            boolean membersFirst, double resizeWeight, boolean showOnSelection,
+            RenderContext renderContext, boolean linkMembers) {
         super(new BorderLayout());
         this.memberView = Objects.requireNonNull(memberView, "memberView");
         this.showOnSelection = showOnSelection;
@@ -75,8 +85,8 @@ public final class GroupMembersView extends JPanel {
             selectionHandler.accept(group);
             if (this.showOnSelection) showGroup(group);
         });
-        registerMemberRevealers(root, renderContext);
-        registerGroupRevealers(root, renderContext);
+        if (!linkMembers) registerMemberRevealers(root, renderContext);
+        registerGroupRevealers(root, renderContext, linkMembers);
         groups.setShowButtonVisible(!showOnSelection);
         JComponent first = membersFirst ? members : groups;
         JComponent second = membersFirst ? groups : members;
@@ -122,12 +132,17 @@ public final class GroupMembersView extends JPanel {
 
     /** A modeled group's own instance is presented by its outline's details card.
      * A facet key is a different instance and keeps its ordinary card owner. */
-    private void registerGroupRevealers(ViewableGroup<?> root, RenderContext context) {
+    private void registerGroupRevealers(ViewableGroup<?> root, RenderContext context,
+            boolean includeDescendants) {
         Map<Viewable, ViewableGroup<?>> entities = new IdentityHashMap<>();
         addGroupEntity(root, entities);
         // These are the group instances represented by this section, not by a
         // different group's descendant outline also projected into this tree.
-        root.getChildren().forEach(group -> addGroupEntity(group, entities));
+        if (includeDescendants) {
+            collectGroupEntities(root, entities, Collections.newSetFromMap(new IdentityHashMap<>()));
+        } else {
+            root.getChildren().forEach(group -> addGroupEntity(group, entities));
+        }
         if (entities.isEmpty()) return;
         context.addTopLevels(entities.keySet());
         entities.forEach((entity, group) -> detachNavigation.add(context.registerTopLevelRevealer(
@@ -138,6 +153,13 @@ public final class GroupMembersView extends JPanel {
         };
         context.addTopLevelResolver(resolver);
         detachNavigation.add(() -> context.removeTopLevelResolver(resolver));
+    }
+
+    private static void collectGroupEntities(ViewableGroup<?> group,
+            Map<Viewable, ViewableGroup<?>> entities, Set<ViewableGroup<?>> seen) {
+        if (!seen.add(group)) return;
+        addGroupEntity(group, entities);
+        group.getChildren().forEach(child -> collectGroupEntities(child, entities, seen));
     }
 
     private static void addGroupEntity(ViewableGroup<?> group,
@@ -186,10 +208,15 @@ public final class GroupMembersView extends JPanel {
         updateMemberScope();
     }
 
+    void showGroupScope() {
+        groupScope = true;
+        showMemberScope(null);
+    }
+
     private void updateMemberScope() {
         if (memberClassCaption == null) return;
         String caption = shownGroup == null ? "No group selected"
-                : "Members of " + shownGroup.getDisplayName();
+                : groupScope ? shownGroup.getDisplayName() : "Members of " + shownGroup.getDisplayName();
         if (shownGroup != null && !memberClassCaption.isBlank()) {
             caption += " — " + memberClassCaption;
         }

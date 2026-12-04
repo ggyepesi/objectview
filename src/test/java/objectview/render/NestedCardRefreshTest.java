@@ -28,6 +28,7 @@ class NestedCardRefreshTest {
     @Test void inlineWorkflowStepsOpenOneLevelPerClick() throws Exception {
         LogLike root = new LogLike("generate domains", "root detail");
         root.steps.add(new LogLike("generate one domain", "outer detail"));
+        root.steps.add(new LogLike("generate another domain", "another detail"));
         RenderContext context = new RenderContext();
         Card[] rendered = new Card[1];
 
@@ -129,6 +130,7 @@ class NestedCardRefreshTest {
             throws Exception {
         LogLike root = new LogLike("generate domains", "root detail");
         root.steps.add(new LogLike("generate one domain", "outer detail"));
+        root.steps.add(new LogLike("generate another domain", "another detail"));
         RenderContext context = new RenderContext();
         CardListView list = new CardListView();
         list.setRenderContext(context);
@@ -158,6 +160,7 @@ class NestedCardRefreshTest {
             throws Exception {
         LogLike root = new LogLike("generate domains", "root detail");
         root.steps.add(new LogLike("generate one domain", "outer detail"));
+        root.steps.add(new LogLike("generate another domain", "another detail"));
         RenderContext context = new RenderContext();
         CardListView list = new CardListView();
         list.setRenderContext(context);
@@ -189,10 +192,11 @@ class NestedCardRefreshTest {
         list.dispose();
     }
 
-    @Test void expandingOneMemberCollectionWithEmptyFieldsHiddenMovesNextCardExactlyOnce()
+    @Test void expandingTheInlineMemberWithEmptyFieldsHiddenMovesNextCardExactlyOnce()
             throws Exception {
         LogLike first = new LogLike("first", "");
-        first.steps.add(new LogLike("only member", ""));
+        LogLike child = new LogLike("only member", "visible when opened");
+        first.steps.add(child);
         LogLike second = new LogLike("second", "visible detail");
         RenderContext context = new RenderContext();
         CardListView list = new CardListView();
@@ -203,33 +207,24 @@ class NestedCardRefreshTest {
         ViewConfig config = logConfig(2).emptyFieldsVisible(false);
         list.getVirtualList().setViewConfigResolver(ignored -> config);
 
-        int[] layout = new int[10];
+        int[] layout = new int[6];
         SwingUtilities.invokeAndWait(() -> {
             JComponent firstCard = list.getVirtualList().buildIfNeeded(first);
             JComponent secondCard = list.getVirtualList().buildIfNeeded(second);
             layout[0] = firstCard.getHeight();
             layout[1] = secondCard.getY();
 
-            CollectionHeader header = find(firstCard, CollectionHeader.class);
-            assertNotNull(header);
-            assertFalse(header.isExpanded());
-            header.dispatchEvent(click(header));
-
-            CollectionHeader expanded = find(firstCard, CollectionHeader.class);
-            assertNotNull(expanded);
-            Container collection = expanded.getParent();
-            assertEquals(2, collection.getComponentCount(),
-                    "the expanded collection has its header and one members body");
-            Component body = collection.getComponent(1);
+            assertNull(find(firstCard, CollectionHeader.class));
+            ReferenceRow member = findReference(firstCard, "only member");
+            assertNotNull(member);
+            assertNull(findCard(firstCard, child));
+            member.valueClicked(click(member));
+            assertNotNull(findCard(firstCard, child));
 
             layout[2] = firstCard.getHeight();
             layout[3] = secondCard.getY();
             layout[4] = list.getVirtualList().getPreferredSize().height;
             layout[5] = secondCard.getY() + secondCard.getHeight();
-            layout[6] = expanded.getY() + expanded.getHeight();
-            layout[7] = body.getY();
-            layout[8] = body.getY() + body.getHeight();
-            layout[9] = collection.getHeight();
         });
 
         assertEquals(layout[0], layout[1],
@@ -240,10 +235,6 @@ class NestedCardRefreshTest {
                 "the following card must move by exactly the expanded height");
         assertEquals(layout[5], layout[4],
                 "the virtual content height must end at the last visible card");
-        assertTrue(layout[7] >= layout[6],
-                "the members body must begin below the collection header");
-        assertTrue(layout[8] <= layout[9],
-                "the collection panel must contain the expanded members body");
         list.dispose();
     }
 
@@ -253,6 +244,7 @@ class NestedCardRefreshTest {
         LogLike parent = new LogLike("parent", "parent detail");
         parent.steps.add(new LogLike("grandparent", "grandparent detail"));
         root.steps.add(parent);
+        root.steps.add(new LogLike("sibling", "sibling detail"));
         RenderContext context = new RenderContext();
         CardListView list = new CardListView();
         list.setRenderContext(context);

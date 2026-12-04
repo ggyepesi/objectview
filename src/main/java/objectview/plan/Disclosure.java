@@ -1,9 +1,5 @@
 package objectview.plan;
 
-import objectview.media.MediaValue;
-
-import java.util.Collection;
-
 /**
  * Whether an object or collection occurrence is open. The reader's toggles are kept by
  * the implementation; the initial state is {@link #initiallyOpen}, the one policy.
@@ -19,7 +15,7 @@ public interface Disclosure {
      * plain values show, and every nested object and collection starts folded under its
      * caption or field name. Opening a collection shows its members folded under their
      * captions; a member with no caption has nothing to say while folded, so it starts
-     * open. Singleton media starts open: it is content, not structure. {@code @Inline}
+     * open. A singleton collection contributes its member directly. {@code @Inline}
      * decides placement (in place rather than a reference chip), never this. */
     static boolean initiallyOpen(Object value) {
         return initiallyOpen(value, false, true);
@@ -28,12 +24,11 @@ public interface Disclosure {
     /** {@link #initiallyOpen} for an object occurrence: a {@code member} of an open
      * collection, and whether it has a caption to be folded under. */
     static boolean initiallyOpen(Object value, boolean member, boolean captioned) {
-        if (value instanceof Collection<?> || value instanceof java.util.Map<?, ?>) {
-            Collection<?> members = ValueShape.members(value);
-            return members.size() == 1 && members.iterator().next() instanceof MediaValue;
-        }
         return member && !captioned;
     }
+
+    /** One collection member needs no collection-level disclosure. */
+    static boolean singleMemberInline(int size) { return size == 1; }
 
     /** A view's own setting (#398): an occurrence at {@code path} opens together with
      *  its owner — e.g. the query log opens a run's step list with the run. An input to

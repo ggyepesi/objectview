@@ -76,8 +76,8 @@ class DisclosureCommandsTest {
 
         context.toggleCardExpanded(run);
         String trace = trace(context);
-        assertTrue(trace.contains("COLLECTION steps (1) folded"),
-                "reopened, it shows one level again:\n" + trace);
+        assertTrue(trace.contains("OBJECT steps[0] caption=\"load\" folded"),
+                "the single step is visible with its own fields folded:\n" + trace);
     }
 
     @Test void aCardIsTheRootOccurrenceInTheSameStore() {

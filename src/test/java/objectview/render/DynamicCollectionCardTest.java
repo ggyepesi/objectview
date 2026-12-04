@@ -176,7 +176,29 @@ class DynamicCollectionCardTest {
     }
 
     @Test
-    void anInlineCollectionHeaderCountsWhatTheCollectionHasNotWhatItRendered()
+    void aSingletonReferenceKeepsItsOwnNavigationAndDisclosure() {
+        ReferenceParent parent = new ReferenceParent();
+        LiveChild child = new LiveChild("request", "request detail");
+        parent.steps.add(child);
+        RenderContext context = new RenderContext(List.of(parent, child));
+        Card card = new Card(parent, liveParentConfig(), context, false);
+
+        assertNull(collectionHeader(card, "steps"));
+        ReferenceRow row = find(card, ReferenceRow.class);
+        assertNotNull(row);
+        assertTrue(row.navigatesToTopLevel());
+        assertNull(find(card, TextBlock.class), "the member's own fields start folded");
+        assertNotNull(card.revealPathMember(FieldPath.of("steps", "request"), List.of(child)),
+                "search still resolves the member by identity");
+
+        row.valueClicked(new java.awt.event.MouseEvent(row, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                0, 0, 1, 1, 1, false));
+        assertNotNull(find(card, TextBlock.class), "the member's own disclosure opens its fields");
+        assertNull(collectionHeader(card, "steps"));
+    }
+
+    @Test
+    void aLiveCollectionGainsAndLosesItsHeaderAsItCrossesTheSingletonBoundary()
             throws Exception {
         // refreshInlineCollectionCounts exists for exactly this: the collection grew
         // and the card was not rebuilt. Reading the count off the rendered rows made
@@ -190,16 +212,23 @@ class DynamicCollectionCardTest {
                 card[0] = new Card(
                         parent, liveParentConfig(),
                         new RenderContext(), false));
-        assertTrue(collectionHeader(card[0], "steps").getToolTipText()
-                .contains("1 items"));
+        assertNull(collectionHeader(card[0], "steps"));
+        assertEquals(1, count(card[0], ReferenceRow.class));
 
-        parent.steps.add(new LiveChild("request 1", "done"));
+        LiveChild next = new LiveChild("request 1", "done");
+        parent.steps.add(next);
         javax.swing.SwingUtilities.invokeAndWait(() ->
                 card[0].refreshInlineCollectionCounts());
 
         assertTrue(collectionHeader(card[0], "steps").getToolTipText()
                         .contains("2 items"),
                 "the header says how many members the collection has");
+        assertEquals(0, count(card[0], ReferenceRow.class), "the new count starts folded");
+
+        parent.steps.remove(next);
+        javax.swing.SwingUtilities.invokeAndWait(() -> card[0].refreshInlineCollectionCounts());
+        assertNull(collectionHeader(card[0], "steps"));
+        assertEquals(1, count(card[0], ReferenceRow.class));
     }
 
     @Test
@@ -207,6 +236,7 @@ class DynamicCollectionCardTest {
         LiveParent parent = new LiveParent();
         LiveChild first = new LiveChild("first", "a very long request already opened");
         parent.steps.add(first);
+        parent.steps.add(new LiveChild("unchanged sibling", "done"));
         RenderContext context = new RenderContext();
         context.setCollectionExpanded(parent.steps, true);
         context.setExpanded(first, true);
@@ -215,7 +245,7 @@ class DynamicCollectionCardTest {
         javax.swing.SwingUtilities.invokeAndWait(() ->
                 card[0] = new Card(parent, liveParentConfig(), context, false));
         List<ReferenceRow> before = findAll(card[0], ReferenceRow.class);
-        assertEquals(1, before.size());
+        assertEquals(2, before.size());
         TextBlock openedRequest = find(card[0], TextBlock.class);
         assertNotNull(openedRequest);
 
@@ -225,20 +255,20 @@ class DynamicCollectionCardTest {
                 card[0].updateInlineCollections(List.of(second)));
 
         List<ReferenceRow> afterAppend = findAll(card[0], ReferenceRow.class);
-        assertEquals(2, afterAppend.size());
+        assertEquals(3, afterAppend.size());
         assertSame(before.get(0), afterAppend.get(0),
                 "appending a request must not rebuild an opened sibling");
         assertSame(openedRequest, find(card[0], TextBlock.class),
                 "the already-rendered request text remains the same component");
 
-        ReferenceRow secondBeforeUpdate = afterAppend.get(1);
+        ReferenceRow secondBeforeUpdate = afterAppend.get(2);
         second.request = "finished request";
         javax.swing.SwingUtilities.invokeAndWait(() ->
                 card[0].updateInlineCollections(List.of(second)));
 
         List<ReferenceRow> afterUpdate = findAll(card[0], ReferenceRow.class);
         assertSame(before.get(0), afterUpdate.get(0));
-        assertNotSame(secondBeforeUpdate, afterUpdate.get(1),
+        assertNotSame(secondBeforeUpdate, afterUpdate.get(2),
                 "only the log entry whose presentation changed is replaced");
 
         render(card[0], "target/ui-artifacts/live-inline-log.png");
@@ -569,6 +599,14 @@ class DynamicCollectionCardTest {
 
         @Override public String getIdentifier() { return "parent"; }
         @Override public String getDisplayName() { return "live log"; }
+    }
+
+    private static final class ReferenceParent extends ViewableAdapter {
+        @objectview.annotations.Reference
+        private final Collection<LiveChild> steps = new ArrayList<>();
+
+        @Override public String getIdentifier() { return "reference parent"; }
+        @Override public String getDisplayName() { return "Reference parent"; }
     }
 
     private static final class LiveChild extends ViewableAdapter {

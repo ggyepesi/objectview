@@ -14,8 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Each representation reaches its own mock counterpart, and the initial disclosure
- * follows the one policy: ordinary collections fold, a single image and {@code @Inline}
- * content start open. Disclosure never changes which fields are ticked.
+ * follows one policy: a singleton contributes its member directly and counted
+ * collections fold. Disclosure never changes which fields are ticked.
  */
 class RepresentationTraceTest {
 
@@ -31,14 +31,13 @@ class RepresentationTraceTest {
 
     /** {@code @Inline} decides placement, never the start state (#398): the inline
      *  steps fold like any other list. A single image is content and stays open. */
-    @Test void aSingleImageStartsOpenWhileInlineContentFoldsLikeAnyCollection() {
+    @Test void aSingleImageHasNoCollectionDisclosureWhileMultipleInlineObjectsFold() {
         ViewConfig config = ticks("gallery");
         config.addField("steps", ticks("text"));
 
         assertEquals("""
                 OBJECT <root> open
-                  COLLECTION gallery (1) open
-                    MEDIA gallery[0] "only"
+                  MEDIA gallery[0] "only"
                   COLLECTION steps (2) folded
                     DEFER steps COLLAPSED
                   SKIP title OFF
@@ -56,8 +55,7 @@ class RepresentationTraceTest {
 
         assertEquals("""
                 OBJECT <root> open
-                  COLLECTION gallery (1) open
-                    MEDIA gallery[0] "only"
+                  MEDIA gallery[0] "only"
                   COLLECTION steps (2) open
                     OBJECT steps[0] open
                       TEXT steps[0].text "a"

@@ -1,6 +1,7 @@
 package objectview.plan;
 
 import objectview.Viewable;
+import objectview.field.FieldPath;
 import objectview.field.FieldRef;
 import objectview.field.FieldSchema;
 import objectview.field.FieldSet;
@@ -119,7 +120,11 @@ public final class RenderExecutor {
      */
     public record Decision(Kind kind, RenderSink.Occurrence at, ObjectPlan.FieldPlan field,
                            Representation representation, Object value, Level object,
-                           boolean open, int size, RenderSink.SkipReason skip) {}
+                           boolean open, int size, RenderSink.SkipReason skip) {
+        public boolean singleMemberInline() {
+            return kind == Kind.COLLECTION && Disclosure.singleMemberInline(size);
+        }
+    }
 
     /** The level of {@code target} under {@code literal}; reads its DISPLAY only when
      * ticked. */
@@ -214,6 +219,7 @@ public final class RenderExecutor {
         if (item == null) return skip(at, collection, RenderSink.SkipReason.ABSENT);
         Representation shape = item instanceof Viewable && collection.field().embedded()
                 ? Representation.OBJECT : ValueShape.of(item);
+        if (item instanceof String && collection.field().link()) shape = Representation.LINK;
         return decide(collection, shape, item, at, true, ancestors);
     }
 
@@ -225,8 +231,8 @@ public final class RenderExecutor {
         switch (representation) {
             case COLLECTION -> {
                 int size = ValueShape.members(value).size();
-                boolean open = size > 0 && disclosure.isExpanded(value,
-                        Disclosure.initiallyOpen(value) || disclosure.opensWithOwner(at.path()));
+                boolean open = Disclosure.singleMemberInline(size)
+                        || size > 0 && disclosure.isExpanded(value, collectionStartsOpen(at.path()));
                 return new Decision(Kind.COLLECTION, at, field, representation, value,
                         null, open, size, null);
             }
@@ -271,6 +277,10 @@ public final class RenderExecutor {
         }
     }
 
+    public boolean collectionStartsOpen(FieldPath path) {
+        return disclosure.opensWithOwner(path);
+    }
+
     private static Decision skip(RenderSink.Occurrence at, ObjectPlan.FieldPlan field,
                                  RenderSink.SkipReason reason) {
         return new Decision(Kind.SKIP, at, field, null, null, null, false, 0, reason);
@@ -299,7 +309,7 @@ public final class RenderExecutor {
             if (decision.kind() == Kind.OBJECT) {
                 openableObject(decision, ancestors, out, limit);
             } else if (decision.kind() == Kind.COLLECTION && decision.size() > 0) {
-                out.add(decision.value());
+                if (!decision.singleMemberInline()) out.add(decision.value());
                 int index = 0;
                 for (Object item : members(decision.value())) {
                     if (out.size() >= limit) return;
@@ -401,6 +411,11 @@ public final class RenderExecutor {
         }
 
         @Override public Void collection(Decision decision, Void unused) {
+            if (decision.singleMemberInline()) {
+                renderDecision(member(decision.field(), ValueShape.members(decision.value()).iterator().next(),
+                        decision.at().member(0), ancestors), null);
+                return null;
+            }
             sink.beginCollection(decision);
             if (decision.open()) {
                 int index = 0;

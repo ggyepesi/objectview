@@ -5,6 +5,8 @@ import objectview.field.FieldPath;
 import objectview.field.ResolvedFieldPath;
 import objectview.field.FieldSchema;
 import objectview.group.ViewableGroup;
+import objectview.plan.Disclosure;
+import objectview.plan.RenderExecutor;
 import objectview.virtual.VirtualizedCardList;
 import objectview.viewconfig.ViewConfig;
 import org.slf4j.Logger;
@@ -436,6 +438,7 @@ public class RenderContext {
             changed |= setExpanded(nested, true);
         }
         for (Object container : resolved.containers()) {
+            if (Disclosure.singleMemberInline(RenderExecutor.members(container).size())) continue;
             if (!isCollectionExpanded(container, false)) {
                 setCollectionExpanded(container, true);
                 changed = true;

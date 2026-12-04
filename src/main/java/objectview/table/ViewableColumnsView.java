@@ -2,12 +2,14 @@ package objectview.table;
 
 import objectview.Viewable;
 import objectview.field.FieldPath;
+import objectview.field.FieldRole;
 import objectview.field.ResolvedFieldPath;
 import objectview.field.ViewableContractFieldSet;
 import objectview.field.ViewableFieldPaths.PathInfo;
 import objectview.render.Card;
 import objectview.render.CollapsibleFieldRenderer;
 import objectview.render.InstancePaint;
+import objectview.render.ReferenceRow;
 import objectview.render.RenderedInstanceHost;
 import objectview.render.RenderContext;
 import objectview.viewconfig.ViewConfig;
@@ -73,6 +75,8 @@ public final class ViewableColumnsView
     private final VirtualizedCardList list;
     private final JScrollPane scroll;
     private final ColumnHeader header;
+    private final boolean linkedProjection;
+    private final Function<Object, JComponent> topLevelResolver;
 
     private List<Viewable> items;
     private List<PathInfo> columns = List.of();
@@ -83,12 +87,18 @@ public final class ViewableColumnsView
             List<? extends Viewable> items,
             RenderContext context,
             java.util.function.Supplier<List<PathInfo>> columnResolver) {
+        this(items, context, columnResolver, false);
+    }
+
+    public ViewableColumnsView(List<? extends Viewable> items, RenderContext context,
+            java.util.function.Supplier<List<PathInfo>> columnResolver, boolean linkedProjection) {
         this.context = context == null ? new RenderContext() : context;
+        this.linkedProjection = linkedProjection;
         this.columnResolver = columnResolver;
         this.items = new ArrayList<>(items == null ? List.of() : items);
         // A reference chip navigates to the target row (isTopLevel is data-based, so it
         // resolves even to a row not yet built) — same contract as the card list.
-        this.context.addTopLevels(this.items);
+        if (!linkedProjection) this.context.addTopLevels(this.items);
 
         this.list = new VirtualizedCardList(this::buildRow);
         // setViewConfigResolver only fires when a consumer is present; this view owns the
@@ -100,8 +110,9 @@ public final class ViewableColumnsView
         this.list.setContentWidthPolicy(
                 viewportWidth -> Math.max(
                         viewportWidth, ensureColumns().size() * MIN_COLUMN_WIDTH));
-        this.context.addTopLevelResolver(o ->
-                o instanceof Viewable q ? list.buildIfNeeded(q) : null);
+        topLevelResolver = linkedProjection ? null
+                : o -> o instanceof Viewable q ? list.buildIfNeeded(q) : null;
+        this.context.addTopLevelResolver(topLevelResolver);
 
         this.scroll = new JScrollPane();
         // The header spans the same width the list gives its rows, so equal columns align and
@@ -168,7 +179,7 @@ public final class ViewableColumnsView
     @Override
     public void setItems(List<Viewable> ordered) {
         items = new ArrayList<>(ordered == null ? List.of() : ordered);
-        context.addTopLevels(items);
+        if (!linkedProjection) context.addTopLevels(items);
         // Columns come from the declared shape, so a changed member set cannot widen
         // or narrow them — no invalidation, and no rescan.
         list.setItems(items);
@@ -177,7 +188,7 @@ public final class ViewableColumnsView
     public void appendItems(java.util.Collection<? extends Viewable> additions) {
         if (additions == null || additions.isEmpty()) return;
         items.addAll(additions);
-        context.addTopLevels(additions);
+        if (!linkedProjection) context.addTopLevels(additions);
         list.appendItems(additions);
     }
 
@@ -275,9 +286,11 @@ public final class ViewableColumnsView
             }
         }
         installSelectionListener(row);
-        context.registerTopLevel(q, row);
+        if (!linkedProjection) context.registerTopLevel(q, row);
         return row;
     }
+
+    public void dispose() { context.removeTopLevelResolver(topLevelResolver); }
 
     // A row's config, rewritten into plain ticks once per (config, logical type): the
     // table's boundary for directive 25, as a card's is for cards. Cells then read only
@@ -366,6 +379,11 @@ public final class ViewableColumnsView
             Viewable root, FieldPath path,
             ResolvedFieldPath.Occurrence occurrence,
             ViewConfig rootConfig) {
+        if (linkedProjection && path.size() == 1 && occurrence.field().role() == FieldRole.DISPLAY
+                && context.isTopLevel(root)) {
+            return new ReferenceRow("", path, root, context, rootConfig, root.getDisplayName(),
+                    false, true, false, occurrence.value(), path.leaf(), null);
+        }
         if (occurrence.field().role() == objectview.field.FieldRole.DISPLAY
                 && path.size() > 1
                 && occurrence.renderOwner() != null) {

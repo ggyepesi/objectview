@@ -151,14 +151,14 @@ class RecursiveFieldsInheritTest {
 
     @Test void inheritedDefaultsStillRenderOneDisclosureLevelAtATime() {
         ViewConfig defaults = ViewDefaults.newView(shape());
-        MockDisclosure disclosure = new MockDisclosure().expand(president.replaces)
-                .expand(emperor);
+        MockDisclosure disclosure = new MockDisclosure().expand(emperor);
         String trace = render(defaults, disclosure);
 
-        assertTrue(trace.contains("COLLECTION replaces (1) open"), trace);
+        assertFalse(trace.contains("COLLECTION replaces (1)"), trace);
         assertTrue(trace.contains("OBJECT replaces[0] caption=\"Emperor\" open"), trace);
         assertTrue(trace.contains("TEXT replaces[0].country \"German Empire\""), trace);
-        assertTrue(trace.contains("COLLECTION replaces[0].replaces (1) folded"), trace);
+        assertTrue(trace.contains("OBJECT replaces[0].replaces[0]")
+                && trace.contains("DEFER replaces[0].replaces[0] COLLAPSED"), trace);
     }
 
     @Test void copyAndPersistenceKeepAnInheritedDefaultPointingAtItsCopy() {

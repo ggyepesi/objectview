@@ -14,6 +14,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.JTree;
@@ -42,8 +43,7 @@ import java.util.function.Consumer;
  *
  * <p>The {@link JTree} remains the one group outline: it owns counts, selection and
  * keyboard navigation. The selected group can reveal its ordinary ObjectView card in
- * one details area below the outline; a tree cell renderer never pretends to be an
- * interactive card.</p>
+ * one details area, hosted below the outline or in the group's tabs.</p>
  */
 public class GroupTreeView extends JPanel {
     private final ViewableGroup<?> rootGroup;
@@ -69,6 +69,7 @@ public class GroupTreeView extends JPanel {
     private ViewableGroup<?> detailsGroup;
     private Card detailsCard;
     private boolean detailsExpanded;
+    private JTabbedPane detailsTabs;
     private List<ViewableGroup<?>> searchMatches = List.of();
     private int searchMatchIndex = -1;
 
@@ -83,10 +84,8 @@ public class GroupTreeView extends JPanel {
         setLayout(new BorderLayout(4, 4));
 
         detachEmptyFieldsListener = renderContext.onEmptyFieldsChanged(visible -> {
-            if (detailsExpanded) {
-                detailsCard = null;
-                showDetails(selectedGroup());
-            }
+            detailsCard = null;
+            if (detailsExpanded) showDetails(selectedGroup());
         });
 
         tree = new JTree(buildNode(rootGroup));
@@ -198,7 +197,7 @@ public class GroupTreeView extends JPanel {
                 : new ArrayList<>(source);
         Map<ViewableGroup<?>, ViewableGroup<?>> semanticParents =
                 StrictMemberHierarchy.parents(children, ViewableGroup::getMembers,
-                        child -> child.getChildren().isEmpty());
+                        child -> child.inferParentsFromMembers() && child.getChildren().isEmpty());
         Map<ViewableGroup<?>, List<ViewableGroup<?>>> semanticChildren =
                 new IdentityHashMap<>();
         semanticParents.forEach((child, parent) ->
@@ -307,7 +306,23 @@ public class GroupTreeView extends JPanel {
         if (selected != null && showGroupHandler != null) showGroupHandler.accept(selected);
     }
 
+    /** Hosts the same selected-group card in the owner's tab deck. */
+    void addDetailsTab(JTabbedPane tabs) {
+        detailsTabs = tabs;
+        detailsButton.setVisible(false);
+        tabs.addTab("Group fields", detailsScrollPane);
+        tabs.addChangeListener(event -> {
+            detailsExpanded = tabs.getSelectedComponent() == detailsScrollPane;
+            if (detailsExpanded) showDetails(selectedGroup());
+        });
+    }
+
     private void setDetailsExpanded(boolean expanded) {
+        if (detailsTabs != null) {
+            if (expanded) detailsTabs.setSelectedComponent(detailsScrollPane);
+            else if (detailsExpanded) detailsTabs.setSelectedIndex(0);
+            return;
+        }
         detailsExpanded = expanded && selectedGroup() != null;
         detailsButton.setSelected(detailsExpanded);
         detailsButton.setText(detailsExpanded

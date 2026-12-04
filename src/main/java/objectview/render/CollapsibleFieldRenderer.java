@@ -1,17 +1,21 @@
 package objectview.render;
 
 import objectview.field.FieldPath;
+import objectview.plan.Disclosure;
+import objectview.plan.RenderExecutor;
 import objectview.utils.swing.GridBagUtils;
 
 import javax.swing.JComponent;
 import javax.swing.BorderFactory;
 import javax.swing.JPanel;
+import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /** Shared collapsible collection/map presentation used by cards and table cells. */
@@ -71,10 +75,26 @@ public final class CollapsibleFieldRenderer {
             Object representedValue, Object key, int count,
             boolean expanded, boolean defaultExpanded,
             RenderContext context, Supplier<JComponent> body) {
+        return create(fieldName, fieldPath, representedValue, key, count, expanded,
+                defaultExpanded, context, body, body);
+    }
+
+    static JComponent create(String fieldName, FieldPath fieldPath, Object representedValue,
+            Object key, int count, boolean expanded, boolean defaultExpanded, RenderContext context,
+            Supplier<JComponent> body, Supplier<JComponent> singleMember) {
         if (count < 0) return null;
         return new CollapsibleFieldPanel(
                 fieldName, fieldPath, representedValue, key, count,
-                expanded, defaultExpanded, context, body);
+                expanded, defaultExpanded, context, body, singleMember);
+    }
+
+    /** Live changes can replace the one member or cross the inline/count boundary. */
+    static void refreshInlinePresentation(Component component, Set<?> changed) {
+        if (!(component instanceof CollapsibleFieldPanel panel)) return;
+        boolean inline = Disclosure.singleMemberInline(panel.currentCount());
+        if (inline != panel.inline || inline && panel.singleMemberChanged(changed)) {
+            panel.refreshRenderedContent();
+        }
     }
 
     /** Local refresh boundary for one collection field. A disclosure click replaces
@@ -91,13 +111,17 @@ public final class CollapsibleFieldRenderer {
         private final boolean defaultExpanded;
         private final RenderContext context;
         private final Supplier<JComponent> body;
+        private final Supplier<JComponent> singleMember;
         private boolean expanded;
+        private boolean inline;
+        private Object renderedMember;
 
         private CollapsibleFieldPanel(
                 String fieldName, FieldPath fieldPath,
                 Object representedValue, Object key, int count,
                 boolean expanded, boolean defaultExpanded,
-                RenderContext context, Supplier<JComponent> body) {
+                RenderContext context, Supplier<JComponent> body,
+                Supplier<JComponent> singleMember) {
             super(new GridBagLayout());
             this.fieldName = fieldName;
             this.fieldPath = fieldPath;
@@ -107,6 +131,7 @@ public final class CollapsibleFieldRenderer {
             this.defaultExpanded = defaultExpanded;
             this.context = context;
             this.body = body;
+            this.singleMember = singleMember;
             setOpaque(false);
             rebuild(expanded);
         }
@@ -124,6 +149,18 @@ public final class CollapsibleFieldRenderer {
 
         private void rebuild(boolean expanded) {
             removeAll();
+            int displayedCount = currentCount();
+            inline = Disclosure.singleMemberInline(displayedCount);
+            renderedMember = inline ? onlyMember() : null;
+            if (inline) {
+                this.expanded = false;
+                setBorder(null);
+                CollapseGutter.uninstall(this);
+                JComponent member = singleMember == null ? null : singleMember.get();
+                if (member != null) add(member, GridBagUtils.weighted(0, 0, 1.0, 0.0,
+                        GridBagConstraints.NORTHWEST, GridBagConstraints.HORIZONTAL, new Insets(0, 0, 0, 0)));
+                return;
+            }
             this.expanded = expanded;
             if (expanded && context != null) {
                 setBorder(BorderFactory.createEmptyBorder(
@@ -136,7 +173,6 @@ public final class CollapsibleFieldRenderer {
                 setBorder(null);
                 CollapseGutter.uninstall(this);
             }
-            int displayedCount = currentCount();
             CollectionHeader header = new CollectionHeader(
                     fieldName, fieldPath, displayedCount, expanded, key, representedValue,
                     defaultExpanded, context);
@@ -151,6 +187,16 @@ public final class CollapsibleFieldRenderer {
                     0, 1, 1.0, 0.0,
                     GridBagConstraints.NORTHWEST, GridBagConstraints.HORIZONTAL,
                     new Insets(0, 16, 2, 0)));
+        }
+
+        private Object onlyMember() {
+            var items = RenderExecutor.members(representedValue).iterator();
+            return items.hasNext() ? items.next() : null;
+        }
+
+        private boolean singleMemberChanged(Set<?> changed) {
+            Object member = onlyMember();
+            return member != renderedMember || member != null && changed.contains(member);
         }
 
         private int currentCount() {

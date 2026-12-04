@@ -169,6 +169,7 @@ public final class SearchableView extends JPanel {
         removeActivationRegistration.run();
         if (search != null) search.detachEmptyFieldsListener();
         if (cardList != null) cardList.dispose();
+        if (table != null) table.dispose();
     }
 
     /** Adds only the new suffix; search, configuration, selection and scroll survive. */
@@ -279,6 +280,8 @@ public final class SearchableView extends JPanel {
      *  persists across the swap. */
     private void installContainer() {
         if (center != null) {
+            if (cardList != null) cardList.dispose();
+            if (table != null) table.dispose();
             remove(center);
             center = null;
         }
@@ -290,6 +293,7 @@ public final class SearchableView extends JPanel {
         cardList = new CardListView();
         table = null;
         cardList.setRenderContext(context);
+        cardList.setLinkedProjection(builder.linkedProjection);
         builder.members.forEach(cardList::addViewable);
         cardList.createCardsPanel(builder.columns);
         search.setTargetAndApplyViewConfig(
@@ -310,7 +314,7 @@ public final class SearchableView extends JPanel {
         // subtype — never from sampling the members. That is what keeps the header
         // O(declared subtypes) instead of O(items).
         table = new ViewableColumnsView(builder.members, context,
-                () -> displayFirst(search.viewPaths()));
+                () -> displayFirst(search.viewPaths()), builder.linkedProjection);
         cardList = null;
         search.setTargetAndApplyViewConfig(
                 table, table.scrollPane(), table.scrollPane());
@@ -370,6 +374,7 @@ public final class SearchableView extends JPanel {
         private List<SearchPanel.SubtypeConfig> subtypeConfigs = List.of();
         private boolean controlsExpanded = true;
         private boolean inlineControls = true;
+        private boolean linkedProjection;
 
         private Builder(Collection<? extends Viewable> members) {
             if (members != null) this.members.addAll(members);
@@ -425,6 +430,8 @@ public final class SearchableView extends JPanel {
             inlineControls = value; return this;
         }
         public Builder columns(int value) { columns = Math.max(1, value); return this; }
+        /** The displayed instances link to another section's top-level cards. */
+        public Builder linkedProjection(boolean value) { linkedProjection = value; return this; }
         public Builder emptyMessage(String value) { emptyMessage = value; return this; }
         public Builder configState(SearchPanel.ConfigState value) {
             configState = value; return this;

@@ -59,7 +59,7 @@ class MockComponentsTest {
         MockSink.MockCollection members = assertInstanceOf(MockSink.MockCollection.class,
                 child(root, "members"));
         assertSame(parent.members, members.decision().value());
-        assertEquals(1, members.size());
+        assertEquals(2, members.size());
         assertFalse(members.expanded());
         assertInstanceOf(MockSink.MockDeferred.class, members.members().get(0));
 
@@ -236,7 +236,7 @@ class MockComponentsTest {
 
         private Parent(Child leader) {
             this.leader = leader;
-            this.members = List.of(leader);
+            this.members = List.of(leader, new Child("Grace"));
         }
 
         @Override public String getIdentifier() { return title; }

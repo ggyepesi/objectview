@@ -45,6 +45,9 @@ public interface ViewableGroup<T extends Viewable> extends Viewable {
 
     Collection<? extends ViewableGroup<T>> getChildren();
 
+    /** Whether member containment can supplement the declared placement of this group. */
+    default boolean inferParentsFromMembers() { return true; }
+
     /** Members explicitly assigned to this node. Children never imply membership. */
     Collection<T> getMembers();
 
