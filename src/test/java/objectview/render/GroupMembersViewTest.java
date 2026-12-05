@@ -496,6 +496,107 @@ class GroupMembersViewTest {
         }
     }
 
+    @Test void openingAParentOrRemovingFocusKeepsTheSelectedDescendantVisible() {
+        EdtTests.onEdt(() -> {
+            Group root = new Group("All");
+            Group parent = root.getOrCreateChild("Parent");
+            Group branch = parent.getOrCreateChild("Branch");
+            Group child = branch.getOrCreateChild("Child");
+            var outline = new GroupTreeView(root);
+            outline.enableFocus(null);
+            assertTrue(outline.selectGroup(branch, false));
+            buttons(outline, "Focus on group").get(0).doClick(0);
+            assertTrue(outline.selectGroup(child, false));
+
+            buttons(outline, "Open parent group").get(0).doClick(0);
+            assertEquals(parent, groupAt(outline, 0));
+            assertEquals(child, outline.selectedGroup());
+            assertTrue(outline.getTree().getLeadSelectionRow() > 0);
+
+            buttons(outline, "Show full outline").get(0).doClick(0);
+            assertEquals(root, groupAt(outline, 0));
+            assertEquals(child, outline.selectedGroup());
+            assertTrue(outline.getTree().getLeadSelectionRow() > 0);
+
+            buttons(outline, "Return to Parent").get(0).doClick(0);
+            assertTrue(outline.selectGroup(child, false));
+            buttons(outline, "Clear focus").get(0).doClick(0);
+            assertEquals(root, groupAt(outline, 0));
+            assertEquals(child, outline.selectedGroup());
+            assertTrue(outline.getTree().getLeadSelectionRow() > 0);
+            assertFalse(buttons(outline, "Open parent group").get(0).isVisible());
+        });
+    }
+
+    @Test void commonFocusUsesTheSelectionOrAllMembersInTheCurrentBranch() {
+        EdtTests.onEdt(() -> {
+            Group root = new Group("All");
+            Group order = root.getOrCreateChild("Carnivora");
+            Group cats = order.getOrCreateChild("Felidae");
+            Group dogs = order.getOrCreateChild("Canidae");
+            Group otherOrder = root.getOrCreateChild("Primates");
+            Item lion = new Item("Lion");
+            Item lynx = new Item("Lynx");
+            Item fox = new Item("Fox");
+            cats.getOrCreateChild("Panthera").addMember(lion, false);
+            cats.getOrCreateChild("Lynx").addMember(lynx, false);
+            dogs.addMember(fox, false);
+            otherOrder.addMember(new Item("Lemur"), false);
+
+            RenderContext context = new RenderContext();
+            var outline = new GroupTreeView(root, context);
+            outline.enableFocus(null);
+            var focus = buttons(outline, "Focus on common group").get(0);
+            assertTrue(outline.selectGroup(order, false));
+            assertTrue(order.getMembers().isEmpty());
+            focus.doClick(0);
+            assertEquals(order, groupAt(outline, 0));
+
+            context.select(lion);
+            context.select(lynx, true);
+            focus.doClick(0);
+            assertEquals(cats, groupAt(outline, 0));
+            assertEquals(cats, outline.selectedGroup());
+
+            context.select(fox, true);
+            focus.doClick(0);
+            assertEquals(order, groupAt(outline, 0), "the search still uses the full outline");
+
+            // A card selected in another tab does not stop the search.
+            context.select(new Item("Outside the outline"), true);
+            focus.doClick(0);
+            assertEquals(order, groupAt(outline, 0));
+            assertTrue(labels(outline).stream().anyMatch(label ->
+                    "1 selected instance outside this outline was ignored.".equals(label.getText())));
+
+            context.select(new Item("Only outside"));
+            focus.doClick(0);
+            assertEquals(order, groupAt(outline, 0));
+            assertTrue(labels(outline).stream().anyMatch(label ->
+                    "None of the selected instances is a member in this outline.".equals(label.getText())));
+        });
+    }
+
+    @Test void commonFocusFindsBothLowestParentsBeforeEitherPathIsExpanded() {
+        EdtTests.onEdt(() -> {
+            OrderedGroup root = new OrderedGroup("All");
+            OrderedGroup first = root.child("Taxon A");
+            OrderedGroup second = root.child("Taxon B");
+            OrderedGroup left = first.child("Taxon C");
+            OrderedGroup right = first.child("Taxon D");
+            second.linkChild(left);
+            second.linkChild(right);
+            Item one = new Item("One");
+            Item two = new Item("Two");
+            left.addMember(one);
+            right.addMember(two);
+
+            var outline = new GroupTreeView(root);
+            assertEquals(List.of(first, second), outline.lowestCommonGroups(List.of(one, two)));
+            assertEquals(List.of(left), outline.lowestCommonGroups(List.of(one)));
+        });
+    }
+
     @Test void eachParentCanExpandTheSameTaxonAndItsChildren() {
         EdtTests.onEdt(() -> {
             OrderedGroup root = new OrderedGroup("Taxa");
@@ -705,6 +806,7 @@ class GroupMembersViewTest {
             return child;
         }
         private void linkChild(OrderedGroup child) { putChild(child); }
+        private void addMember(Item member) { putMember(member); }
         private void drop(String name) { removeChild(name); }
     }
 

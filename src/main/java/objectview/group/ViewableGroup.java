@@ -6,6 +6,7 @@ import objectview.field.FieldSet;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * A named hierarchical grouping of {@link Viewable} members — the READ contract the
@@ -42,6 +43,13 @@ public interface ViewableGroup<T extends Viewable> extends Viewable {
      *  it), so the UI can show that entity's own card. Any Viewable, not necessarily
      *  a member. */
     Viewable getKeyRef();
+
+    /** The target of a link to this group's own details, when it has a navigable card. */
+    default Viewable groupCardTarget() {
+        Viewable entity = getKeyRef();
+        return entity != null && Objects.equals(identityTypeName(), entity.identityTypeName())
+                && Objects.equals(getIdentifier(), entity.getIdentifier()) ? entity : null;
+    }
 
     Collection<? extends ViewableGroup<T>> getChildren();
 

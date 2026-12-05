@@ -164,11 +164,8 @@ public final class GroupMembersView extends JPanel {
 
     private static void addGroupEntity(ViewableGroup<?> group,
             Map<Viewable, ViewableGroup<?>> entities) {
-        Viewable entity = group.getKeyRef();
-        if (entity != null && Objects.equals(group.identityTypeName(), entity.identityTypeName())
-                && Objects.equals(group.getIdentifier(), entity.getIdentifier())) {
-            entities.putIfAbsent(entity, group);
-        }
+        Viewable target = group.groupCardTarget();
+        if (target != null) entities.putIfAbsent(target, group);
     }
 
     private void revealMemberGroup(Viewable member, ViewableGroup<?> owner) {

@@ -1,5 +1,6 @@
 package objectview.render;
 
+import objectview.Viewable;
 import objectview.group.GroupNode;
 import objectview.group.StrictMemberHierarchy;
 import objectview.group.ViewableGroup;
@@ -11,7 +12,9 @@ import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
@@ -32,6 +35,7 @@ import javax.swing.tree.TreeSelectionModel;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -74,6 +78,8 @@ public class GroupTreeView extends JPanel {
     private ViewableGroup<?> focusGroup;
     private Preferences focusPreferences;
     private JButton focusSelected;
+    private JButton focusCommon;
+    private JButton openParent;
     private JButton toggleFocus;
     private JButton clearFocus;
     private Consumer<ViewableGroup<?>> showGroupHandler;
@@ -328,8 +334,15 @@ public class GroupTreeView extends JPanel {
         focusPreferences = preferences;
         focusSelected = addControl("Focus on group", () -> changeFocus(selectedGroup()));
         focusSelected.setToolTipText("Show only the selected group and its descendants");
+        renderContext.setSelectionEnabled(true);
+        renderContext.setMultipleSelectionEnabled(true);
+        focusCommon = addControl("Focus on common group", this::focusOnCommonGroup);
+        focusCommon.setToolTipText("Find the lowest shared group of the selected instances, "
+                + "or of all members in the current group branch when nothing is selected");
+        openParent = addControl("Open parent group", this::openFocusParent);
+        openParent.setToolTipText("Show the parent of the focused group and keep the selected group in view");
         toggleFocus = addControl("Show full outline", () -> {
-            if (isFocused()) showOutline(fullRoot, focusGroup);
+            if (isFocused()) showOutline(fullRoot, selectedGroup());
             else showFocus();
         });
         clearFocus = addControl("Clear focus", () -> changeFocus(null));
@@ -345,7 +358,141 @@ public class GroupTreeView extends JPanel {
         updateFocusControls();
     }
 
+    private void focusOnCommonGroup() {
+        // The selection is shared by the whole window, so it may hold cards from other tabs.
+        List<Object> selection = renderContext.selectedObjects();
+        Collection<?> members;
+        String ignored = "";
+        if (selection.isEmpty()) {
+            members = branchMembers(selectedGroup());
+        } else {
+            Set<Object> outlined = outlineMembers();
+            members = selection.stream().filter(outlined::contains).toList();
+            if (members.isEmpty()) {
+                setStatusText("None of the selected instances is a member in this outline.");
+                return;
+            }
+            int outside = selection.size() - members.size();
+            if (outside > 0) {
+                ignored = outside == 1 ? "1 selected instance outside this outline was ignored."
+                        : outside + " selected instances outside this outline were ignored.";
+            }
+        }
+        if (members.isEmpty()) {
+            setStatusText("Select instances or choose a group with members.");
+            return;
+        }
+        List<ViewableGroup<?>> lowest = lowestCommonGroups(members);
+        String note = ignored;
+        if (lowest.isEmpty()) {
+            setStatusText("No group in this outline is shared by all those instances.");
+        } else if (lowest.size() == 1) {
+            focusCommonGroup(lowest.get(0), note);
+        } else {
+            var choices = new JPopupMenu();
+            for (var group : lowest) {
+                var choice = new JMenuItem(group.getDisplayName());
+                choice.addActionListener(event -> focusCommonGroup(group, note));
+                choices.add(choice);
+            }
+            choices.show(focusCommon, 0, focusCommon.getHeight());
+        }
+    }
+
+    private static Set<Viewable> branchMembers(ViewableGroup<?> group) {
+        Set<Viewable> members = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (group == null) return members;
+        Set<ViewableGroup<?>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        var pending = new ArrayDeque<ViewableGroup<?>>();
+        pending.add(group);
+        while (!pending.isEmpty()) {
+            var current = pending.removeFirst();
+            if (!visited.add(current)) continue;
+            members.addAll(current.getMembers());
+            // Inferred children are leaf groups whose members are already a subset.
+            pending.addAll(current.getChildren());
+        }
+        return members;
+    }
+
+    private Set<Object> outlineMembers() {
+        Set<Object> members = Collections.newSetFromMap(new IdentityHashMap<>());
+        var nodes = fullRoot.breadthFirstEnumeration();
+        while (nodes.hasMoreElements()) {
+            members.addAll(getViewableGroup((DefaultMutableTreeNode) nodes.nextElement()).getMembers());
+        }
+        return members;
+    }
+
+    private void focusCommonGroup(ViewableGroup<?> group, String note) {
+        if (group == rootGroup) {
+            showOutline(fullRoot, rootGroup);
+            setStatusText(("The full outline is the only shared group. " + note).trim());
+        } else {
+            changeFocus(group);
+            setStatusText(note);
+        }
+    }
+
+    /** Use the full outline's placements, including inferred nesting and alternate parents. */
+    List<ViewableGroup<?>> lowestCommonGroups(Collection<?> members) {
+        if (members.isEmpty()) return List.of();
+        Map<Object, List<ViewableGroup<?>>> memberGroups = new IdentityHashMap<>();
+        members.forEach(member -> memberGroups.put(member, new ArrayList<>()));
+        Map<ViewableGroup<?>, List<ViewableGroup<?>>> parents = new IdentityHashMap<>();
+        List<ViewableGroup<?>> groups = new ArrayList<>();
+        var nodes = fullRoot.breadthFirstEnumeration();
+        while (nodes.hasMoreElements()) {
+            var node = (DefaultMutableTreeNode) nodes.nextElement();
+            var group = getViewableGroup(node);
+            var groupParents = parents.computeIfAbsent(group, added -> {
+                groups.add(added);
+                for (Viewable member : added.getMembers()) {
+                    var occurrences = memberGroups.get(member);
+                    if (occurrences != null) occurrences.add(added);
+                }
+                return new ArrayList<>();
+            });
+            if (node.getParent() instanceof DefaultMutableTreeNode parent) {
+                groupParents.add(getViewableGroup(parent));
+            }
+        }
+
+        Set<ViewableGroup<?>> common = Collections.newSetFromMap(new IdentityHashMap<>());
+        common.addAll(groups);
+        for (var occurrences : memberGroups.values()) {
+            Set<ViewableGroup<?>> ancestors = Collections.newSetFromMap(new IdentityHashMap<>());
+            var pending = new ArrayDeque<>(occurrences);
+            while (!pending.isEmpty()) {
+                var group = pending.removeFirst();
+                if (ancestors.add(group)) pending.addAll(parents.get(group));
+            }
+            common.retainAll(ancestors);
+            if (common.isEmpty()) return List.of();
+        }
+        // The common set is closed upward. Every parent of a common group has
+        // a more specific common group directly below it.
+        Set<ViewableGroup<?>> higher = Collections.newSetFromMap(new IdentityHashMap<>());
+        common.forEach(group -> higher.addAll(parents.get(group)));
+        return groups.stream().filter(group -> common.contains(group) && !higher.contains(group)).toList();
+    }
+
     private void changeFocus(ViewableGroup<?> group) {
+        rememberFocus(group);
+        if (group == null) showOutline(fullRoot, selectedGroup());
+        else showFocus();
+    }
+
+    private void openFocusParent() {
+        if (!isFocused()) return;
+        var root = (DefaultMutableTreeNode) tree.getModel().getRoot();
+        if (root.getParent() instanceof DefaultMutableTreeNode parent) {
+            rememberFocus(parent == fullRoot ? null : getViewableGroup(parent));
+            showOutline(parent, selectedGroup());
+        }
+    }
+
+    private void rememberFocus(ViewableGroup<?> group) {
         focusGroup = group;
         if (focusPreferences != null) {
             try {
@@ -355,8 +502,6 @@ public class GroupTreeView extends JPanel {
                 // The in-memory focus still works without local preferences.
             }
         }
-        if (group == null) showOutline(fullRoot, selectedGroup());
-        else showFocus();
     }
 
     private String readFocus() {
@@ -392,6 +537,7 @@ public class GroupTreeView extends JPanel {
         if (clearFocus == null) return;
         ViewableGroup<?> selected = selectedGroup();
         focusSelected.setEnabled(selected != null && selected != rootGroup && selected != focusGroup);
+        openParent.setVisible(isFocused());
         toggleFocus.setVisible(focusGroup != null);
         clearFocus.setVisible(focusGroup != null);
         if (focusGroup != null) toggleFocus.setText(isFocused()
