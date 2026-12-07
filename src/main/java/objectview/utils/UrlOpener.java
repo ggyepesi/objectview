@@ -1,9 +1,15 @@
 package objectview.utils;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Locale;
 
 public class UrlOpener {
     private static final String userAgent =
@@ -22,7 +28,41 @@ public class UrlOpener {
     }
 
     public static InputStream open(String url) throws Exception {
+        if (url != null && url.strip().regionMatches(true, 0, "data:", 0, 5)) {
+            return new ByteArrayInputStream(dataBytes(url.strip()));
+        }
         return open(address(url));
+    }
+
+    /**
+     * The bytes a {@code data:} URL carries (RFC 2397): base64 when the media type ends in
+     * {@code ;base64}, percent-encoded otherwise. The JDK has no handler for the scheme, so
+     * a value that stores its content inline would otherwise fail to open.
+     */
+    static byte[] dataBytes(String url) throws MalformedURLException {
+        int comma = url.indexOf(',');
+        if (comma < 0) throw new MalformedURLException("data: URL without a comma");
+        byte[] payload = url.substring(comma + 1).getBytes(StandardCharsets.UTF_8);
+        if (url.indexOf('%', comma + 1) >= 0) payload = decodePercentEscapes(payload);
+        String header = url.substring(5, comma);
+        return header.toLowerCase(Locale.ROOT).endsWith(";base64")
+                ? Base64.getDecoder().decode(payload) : payload;
+    }
+
+    private static byte[] decodePercentEscapes(byte[] payload) throws MalformedURLException {
+        var decoded = new ByteArrayOutputStream(payload.length);
+        for (int i = 0; i < payload.length; i++) {
+            if (payload[i] != '%') {
+                decoded.write(payload[i]);
+                continue;
+            }
+            if (i + 2 >= payload.length) throw new MalformedURLException("Incomplete data: URL escape");
+            int high = Character.digit((char) payload[++i], 16);
+            int low = Character.digit((char) payload[++i], 16);
+            if (high < 0 || low < 0) throw new MalformedURLException("Invalid data: URL escape");
+            decoded.write((high << 4) | low);
+        }
+        return decoded.toByteArray();
     }
 
     /**

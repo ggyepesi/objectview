@@ -134,6 +134,7 @@ public class CachedImage {
         }
 
         return s.startsWith("file:/")
+                || s.startsWith("data:")
                 || s.startsWith("http://")
                 || s.startsWith("https://");
     }
