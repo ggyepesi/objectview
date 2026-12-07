@@ -130,7 +130,7 @@ public class CardListView {
         // Raw image entries (the enlarged-image view) are not Viewables, so they
         // can't go through the virtualized card list — give them their own panel.
         // Only ImagePane.showImageView uses this path, always without viewables.
-        if (viewables.isEmpty() && !rawImageEntries.isEmpty()) {
+        if (showsRawImages()) {
             createRawImagePanel();
             return;
         }
@@ -595,7 +595,7 @@ public class CardListView {
      */
     private void layOutContent(String title) {
         if (frame == null) return;
-        frame.setTitle(viewables.size() == 1 ? title : title + ", " + viewables.size());
+        frame.setTitle(windowTitle(title));
         frame.getContentPane().removeAll();
         for (CardListener listener : windowSearchListeners) {
             removeTargetListener(listener);
@@ -625,6 +625,15 @@ public class CardListView {
         frame.add(cardsScrollPane, BorderLayout.CENTER);
         frame.revalidate();
         frame.repaint();
+    }
+
+    String windowTitle(String title) {
+        int size = showsRawImages() ? rawImageEntries.size() : viewables.size();
+        return size == 1 ? title : title + ", " + size;
+    }
+
+    private boolean showsRawImages() {
+        return viewables.isEmpty() && !rawImageEntries.isEmpty();
     }
 
     /** Replaces the rows this view shows. A view retained so its window can be reused
