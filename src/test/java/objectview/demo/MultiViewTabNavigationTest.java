@@ -3,7 +3,11 @@ package objectview.demo;
 import objectview.EdtTests;
 import objectview.ViewableAdapter;
 import objectview.field.FieldPath;
+import objectview.group.DefaultViewableGroup;
+import objectview.render.GroupMembersView;
+import objectview.render.GroupView;
 import objectview.render.ReferenceRow;
+import objectview.search.MultiSearchBar;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JButton;
@@ -24,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MultiViewTabNavigationTest {
@@ -198,6 +203,53 @@ class MultiViewTabNavigationTest {
         });
     }
 
+    @Test void theGroupedSportTeamSectionSharesSearchAndFollowsBothTabStrips() {
+        EdtTests.onEdt(() -> {
+            MultiView multi = new MultiView();
+            multi.sectionsPerTab(MultiView.DEFAULT_SECTIONS_PER_TAB);
+            for (String type : List.of("Venue", "Coach", "Country", "Place")) {
+                multi.addSection(type, Item.class, List.of(new Item(type)));
+            }
+            Item thunder = new Item("Oklahoma City Thunder");
+            Item falcons = new Item("Atlanta Falcons");
+            Group all = new Group("All SportTeam");
+            Group nba = all.getOrCreateChild("NBA");
+            nba.addMember(thunder);
+            all.getOrCreateChild("NFL").addMember(falcons);
+            multi.addWideSection("SportTeam", "SportTeam", () -> new GroupView(all, multi.context(), "SportTeam"),
+                    List.of(thunder, falcons));
+            multi.build(1);
+
+            var pages = find(multi, JTabbedPane.class, "objectview.sections.tabs");
+            var bar = find(multi, MultiSearchBar.class, null);
+            var navigators = (JTabbedPane) bar.selectedNavigator().getParent();
+            assertEquals(List.of("Venue", "Coach", "Country", "Place", "SportTeam"), titles(navigators));
+            assertEquals("Venue", bar.selectedNavigator().sectionTypeName());
+
+            pages.setSelectedIndex(1);
+            assertEquals("SportTeam", bar.selectedNavigator().sectionTypeName());
+            var allTeams = bar.selectedNavigator();
+            find(bar, javax.swing.JTextField.class, null).setText("Falcons");
+            allTeams.runCoordinatedSearch("Falcons");
+            assertTrue(allTeams.hasSearchHits());
+            assertNotNull(pages.getIconAt(1));
+
+            var group = find(pages.getSelectedComponent() instanceof Container body ? body : pages,
+                    GroupMembersView.class, null);
+            assertTrue(group.selectGroup(nba, true));
+            assertNotSame(allTeams, bar.selectedNavigator());
+            assertEquals("SportTeam", bar.selectedNavigator().sectionTypeName());
+            assertEquals("Falcons", bar.selectedNavigator().searchText());
+            assertFalse(bar.selectedNavigator().hasSearchHits());
+            assertNull(pages.getIconAt(1));
+
+            navigators.setSelectedIndex(1);
+            assertEquals(0, pages.getSelectedIndex());
+            navigators.setSelectedIndex(4);
+            assertEquals(1, pages.getSelectedIndex());
+        });
+    }
+
     @Test void aPageIsMarkedIfAnyOfItsSectionsHasHitsAndMarksFollowRegrouping() {
         EdtTests.onEdt(() -> {
             MultiView multi = new MultiView();
@@ -311,5 +363,10 @@ class MultiViewTabNavigationTest {
         @Override public String getDisplayName() { return type; }
         @Override public String typeName() { return type; }
         @Override public String identityTypeName() { return type; }
+    }
+
+    private static final class Group extends DefaultViewableGroup<Item, Group> {
+        Group(String name) { super(name); }
+        @Override protected Group newChild(String name) { return new Group(name); }
     }
 }

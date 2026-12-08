@@ -2,6 +2,7 @@ package objectview.render;
 
 import objectview.Viewable;
 import objectview.group.ViewableGroup;
+import objectview.group.ViewableGroupFields;
 import objectview.field.FieldSchema;
 import objectview.search.SearchPanel;
 import objectview.search.SearchTabMarker;
@@ -13,6 +14,7 @@ import javax.swing.tree.DefaultMutableTreeNode;
 import java.awt.*;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.prefs.Preferences;
 
@@ -20,16 +22,17 @@ import java.util.prefs.Preferences;
  * Standalone browser composed from the shared {@link GroupTreeView} outline.
  */
 public class GroupView extends JPanel {
-    private static final int CHILD_TAB = 0;
-    private static final int MEMBER_TAB = 1;
-
     private final GroupMembersView groupMembersView;
     private final GroupTreeView treeView;
     private final GroupList members;
     private final GroupList children;
     private final GroupTabs groupTabs;
-    private final JTabbedPane tabs;
+    private final JTabbedPane tabs = new JTabbedPane();
+    private final String memberClass;
     private Consumer<ViewableGroup<?>> showGroupObserver = ignored -> { };
+    private Consumer<SearchPanel> coordinatedSearch;
+    private String searchSectionName;
+    private boolean updatingGroupTabs;
 
     /** Separates a modeled group's declared child groups from its ordinary members. */
     public record GroupTabs(String childTitle, String memberTitle, Viewable childSample,
@@ -86,17 +89,17 @@ public class GroupView extends JPanel {
             GroupTabs groupTabs) {
         super(new BorderLayout());
         this.groupTabs = groupTabs;
+        this.memberClass = memberClass;
         members = new GroupList(fieldConfigurationSample, fieldTypes, subtypeConfigs);
-        children = groupTabs == null ? null
-                : new GroupList(groupTabs.childSample(), groupTabs.childFields(), List.of());
-        tabs = groupTabs == null ? null : new JTabbedPane();
-        if (tabs != null) tabs.setName("objectview.group.tabs");
+        children = new GroupList(groupTabs == null ? null : groupTabs.childSample(),
+                groupTabs == null ? null : groupTabs.childFields(), List.of());
+        tabs.setName("objectview.group.tabs");
         if (fieldSchemas != null) renderContext.setFieldSchemaResolver(fieldSchemas);
         if (typeSchemas != null) renderContext.setTypeSchemaResolver(typeSchemas);
         renderContext.setInPlaceNavigation(true);
         renderContext.onRootsStartFoldedChanged(() -> {
             members.applyRootDisclosure(renderContext.rootsStartFolded());
-            if (children != null) children.applyRootDisclosure(renderContext.rootsStartFolded());
+            children.applyRootDisclosure(renderContext.rootsStartFolded());
         });
         groupMembersView = new GroupMembersView(
                 rootGroup, group -> groupContent(group, renderContext),
@@ -106,10 +109,11 @@ public class GroupView extends JPanel {
             groupMembersView.showMemberScope(memberClass);
         } else {
             groupMembersView.showGroupScope();
-            tabs.addTab(groupTabs.childTitle(), new JPanel());
-            tabs.addTab(groupTabs.memberTitle(), new JPanel());
-            treeView.addDetailsTab(tabs);
         }
+        members.tabContent = new JPanel();
+        tabs.addTab(groupTabs == null ? "Members" : groupTabs.memberTitle(), members.tabContent);
+        treeView.addDetailsTab(tabs);
+        tabs.addChangeListener(ignored -> publishSearch());
         add(groupMembersView, BorderLayout.CENTER);
         showSelectedGroup();
     }
@@ -118,24 +122,41 @@ public class GroupView extends JPanel {
             ViewableGroup<?> group, RenderContext renderContext) {
         showGroupObserver.accept(group);
         var directMembers = group == null ? List.<Viewable>of() : group.getMembers();
-        if (groupTabs == null) {
-            return members.show(directMembers, renderContext, false, "This group has no instances.");
-        }
         var childGroups = group == null ? List.<ViewableGroup<?>>of() : group.getChildren();
-        int selected = tabs.getSelectedIndex();
-        children.showInTab(tabs, CHILD_TAB, childGroups, renderContext,
-                "This group has no child groups.");
-        members.showInTab(tabs, MEMBER_TAB, directMembers, renderContext,
-                "This group has no members.");
-        if (selected == CHILD_TAB && childGroups.isEmpty() && !directMembers.isEmpty()) {
-            tabs.setSelectedIndex(MEMBER_TAB);
-        } else if (selected == MEMBER_TAB && directMembers.isEmpty() && !childGroups.isEmpty()) {
-            tabs.setSelectedIndex(CHILD_TAB);
+        Component selected = tabs.getSelectedComponent();
+        boolean childrenSelected = selected == children.tabContent;
+        boolean membersSelected = selected == members.tabContent;
+        updatingGroupTabs = true;
+        try {
+            if (childGroups.isEmpty()) children.removeTab();
+            else children.showInTab(groupTabs == null ? "Children" : groupTabs.childTitle(),
+                    childGroups, renderContext, "This group has no child groups.");
+            members.showInTab(groupTabs == null ? "Members" : groupTabs.memberTitle(), directMembers, renderContext,
+                    "This group has no members.");
+            if (!childGroups.isEmpty() && (childrenSelected || membersSelected && directMembers.isEmpty())) {
+                tabs.setSelectedComponent(children.tabContent);
+            } else if (membersSelected || childrenSelected) tabs.setSelectedComponent(members.tabContent);
+        } finally {
+            updatingGroupTabs = false;
         }
+        publishSearch();
         return tabs;
     }
 
-    private static final class GroupList {
+    /** Shares the selected group's current instance browser with the surrounding search bar. */
+    public void coordinateSearch(String sectionName, Consumer<SearchPanel> changed) {
+        searchSectionName = sectionName;
+        coordinatedSearch = changed;
+        showSelectedGroup();
+    }
+
+    private void publishSearch() {
+        if (coordinatedSearch == null || updatingGroupTabs) return;
+        var selected = tabs.getSelectedComponent();
+        coordinatedSearch.accept(selected instanceof SearchableView view ? view.search() : null);
+    }
+
+    private final class GroupList {
         private final Viewable sample;
         private final FieldTypeSource fields;
         private final List<SearchPanel.SubtypeConfig> subtypes;
@@ -146,6 +167,7 @@ public class GroupView extends JPanel {
         private boolean searchExpanded;
         private RenderingMode mode = RenderingMode.CARD;
         private Runnable detachTabMarker = () -> {};
+        private JComponent tabContent;
 
         GroupList(Viewable sample, FieldTypeSource fields, List<SearchPanel.SubtypeConfig> subtypes) {
             this.sample = sample;
@@ -153,18 +175,29 @@ public class GroupView extends JPanel {
             this.subtypes = List.copyOf(subtypes);
         }
 
-        void showInTab(JTabbedPane tabs, int index, Collection<? extends Viewable> values,
+        void showInTab(String title, Collection<? extends Viewable> values,
                 RenderContext context, String emptyMessage) {
             detachTabMarker.run();
-            JComponent content = show(values, context, true, emptyMessage);
-            tabs.setComponentAt(index, content);
+            int index = tabs.indexOfComponent(tabContent);
+            JComponent content = show(values, context, emptyMessage);
+            if (index < 0) tabs.insertTab(title, null, content, null, groupTabs == null ? 1 : 0);
+            else tabs.setComponentAt(index, content);
+            tabContent = content;
             SearchTabMarker.mark(tabs, content, false);
             detachTabMarker = view == null || view.search() == null ? () -> {}
                     : SearchTabMarker.follow(tabs, view, view.search());
         }
 
-        JComponent show(Collection<? extends Viewable> values, RenderContext context,
-                boolean linkedProjection, String emptyMessage) {
+        void removeTab() {
+            if (tabContent == null) return;
+            detachTabMarker.run();
+            detachTabMarker = () -> {};
+            tabs.remove(tabContent);
+            tabContent = null;
+            clearView();
+        }
+
+        private void clearView() {
             if (view != null) {
                 config = view.configState();
                 query = view.searchText();
@@ -174,13 +207,29 @@ public class GroupView extends JPanel {
                 view.dispose();
                 view = null;
             }
-            if (values.isEmpty()) return new JLabel("  " + emptyMessage);
+        }
+
+        JComponent show(Collection<? extends Viewable> values, RenderContext context, String emptyMessage) {
+            clearView();
+            if (values.isEmpty() && coordinatedSearch == null) return new JLabel("  " + emptyMessage);
             view = SearchableView.builder(values).sample(sample).fieldTypes(fields)
                     .subtypeConfigs(subtypes).renderContext(context).columns(2)
-                    .linkedProjection(linkedProjection).mode(mode)
+                    .sectionName(searchName()).coordinated(coordinatedSearch != null)
+                    .inlineControls(coordinatedSearch == null).emptyMessage(emptyMessage)
+                    .hiddenFields(this == children ? ViewableGroupFields.NAVIGATION_FIELDS : Set.of())
+                    .linkedProjection(this == children || groupTabs != null).mode(mode)
                     .configState(config).controlsExpanded(searchExpanded).build();
-            if (!query.isBlank() || sorted) view.restoreInteraction(query, sorted);
+            if (sorted || coordinatedSearch == null && !query.isBlank()) {
+                view.restoreInteraction(coordinatedSearch == null ? query : "", sorted);
+            }
             return view;
+        }
+
+        private String searchName() {
+            if (searchSectionName == null) return null;
+            if (this == children) return searchSectionName + " children";
+            return searchSectionName.equals(memberClass) || memberClass == null || memberClass.isBlank()
+                    ? searchSectionName : searchSectionName + " members";
         }
 
         void applyRootDisclosure(boolean folded) {

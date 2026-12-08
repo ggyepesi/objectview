@@ -85,6 +85,26 @@ class MultiSearchBarTest {
         assertFalse(tabs.isVisible(), "hit navigation stays out of the way before a search");
     }
 
+    @Test void configurationOpensOnTheClassSelectedInHitNavigation() {
+        EdtTests.onEdt(() -> {
+            SearchPanel venue = new SearchPanel(DynamicGraphRecord.class, new DynamicGraphRecord());
+            venue.sectionName("Venue");
+            SearchPanel team = new SearchPanel(DynamicGraphRecord.class, new DynamicGraphRecord());
+            team.sectionName("SportTeam");
+            var searches = List.of(venue, team);
+            MultiSearchBar bar = new MultiSearchBar(searches);
+            bar.selectNavigator(team);
+
+            for (var editor : List.<java.util.function.Function<SearchPanel, javax.swing.JComponent>>of(
+                    SearchPanel::searchEditor, SearchPanel::sortEditor, SearchPanel::viewEditor)) {
+                JTabbedPane tabs = bar.configTabs(searches, editor);
+                assertEquals("Venue", tabs.getTitleAt(0));
+                assertEquals("SportTeam", tabs.getTitleAt(tabs.getSelectedIndex()));
+                assertSame(editor.apply(team), tabs.getSelectedComponent());
+            }
+        });
+    }
+
     @Test void movingTheEngineKeepsSeparateWindowAndDockSearches() {
         AtomicReference<MultiSearchBar> docked = new AtomicReference<>();
         AtomicReference<MultiSearchBar> floating = new AtomicReference<>();

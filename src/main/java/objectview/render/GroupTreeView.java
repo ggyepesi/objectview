@@ -4,6 +4,7 @@ import objectview.Viewable;
 import objectview.group.GroupNode;
 import objectview.group.StrictMemberHierarchy;
 import objectview.group.ViewableGroup;
+import objectview.group.ViewableGroupFields;
 import objectview.utils.swing.ScrollPaneUtils;
 import objectview.utils.swing.WrapLayout;
 
@@ -140,7 +141,8 @@ public class GroupTreeView extends JPanel {
         tree.setSelectionRow(0);
         treeScrollPane = new JScrollPane(tree);
 
-        groupSearch.setBorder(BorderFactory.createTitledBorder("Search group names"));
+        groupSearch.setBorder(BorderFactory.createTitledBorder("Search"));
+        groupSearch.setToolTipText("Search group names in this outline");
         groupSearch.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent event) { updateGroupSearch(); }
             @Override public void removeUpdate(DocumentEvent event) { updateGroupSearch(); }
@@ -606,7 +608,8 @@ public class GroupTreeView extends JPanel {
     /** Hosts the same selected-group card in the owner's tab deck. */
     void addDetailsTab(JTabbedPane tabs) {
         detailsTabs = tabs;
-        detailsButton.setVisible(false);
+        controls.remove(detailsButton);
+        controls.setVisible(controls.getComponentCount() > 0);
         tabs.addTab("Group fields", detailsScrollPane);
         tabs.addChangeListener(event -> {
             detailsExpanded = tabs.getSelectedComponent() == detailsScrollPane;
@@ -643,7 +646,9 @@ public class GroupTreeView extends JPanel {
         if (group == null || group == detailsGroup && detailsCard != null) return;
         detailsGroup = group;
         detailsHost.removeAll();
-        detailsCard = new Card(group, null, renderContext, false, true);
+        var config = detailsTabs == null ? null : Card.literal(group, null, renderContext);
+        if (config != null) config.getFields().keySet().removeAll(ViewableGroupFields.NAVIGATION_FIELDS);
+        detailsCard = new Card(group, config, renderContext, false, true);
         detailsHost.add(detailsCard, BorderLayout.NORTH);
         detailsHost.revalidate();
         detailsHost.repaint();

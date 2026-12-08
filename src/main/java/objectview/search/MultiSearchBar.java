@@ -38,6 +38,8 @@ public class MultiSearchBar extends JPanel {
     private final javax.swing.Timer debounce;
     private final JTabbedPane hitNavigationTabs = new JTabbedPane();
     private final List<Runnable> unbindHitMarkers = new ArrayList<>();
+    private Consumer<SearchPanel> navigatorSelection = ignored -> { };
+    private boolean rebuildingNavigators;
     private boolean synchronizingAllTabControls;
     private final RenderContext viewContext;
     private final JPanel searchToolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
@@ -111,6 +113,10 @@ public class MultiSearchBar extends JPanel {
 
         hitNavigationTabs.setPreferredSize(new Dimension(640, 210));
         hitNavigationTabs.setVisible(false);
+        hitNavigationTabs.addChangeListener(ignored -> {
+            SearchPanel selected = selectedNavigator();
+            if (!rebuildingNavigators && selected != null) navigatorSelection.accept(selected);
+        });
         add(hitNavigationTabs, BorderLayout.CENTER);
         showEngines(engines);
     }
@@ -143,8 +149,7 @@ public class MultiSearchBar extends JPanel {
     private void bindEngines(List<SearchPanel> visible, boolean moving) {
         List<SearchPanel> next = visible == null ? List.of() : List.copyOf(visible);
         if (!engines.equals(next) && configDialog != null) configDialog.dispose();
-        SearchPanel selected = hitNavigationTabs.getSelectedComponent() instanceof SearchPanel engine
-                ? engine : null;
+        SearchPanel selected = selectedNavigator();
         unbindHitMarkers.forEach(Runnable::run);
         unbindHitMarkers.clear();
         if (!moving) {
@@ -156,15 +161,20 @@ public class MultiSearchBar extends JPanel {
         engines.addAll(next);
         searchToolbar.setVisible(!engines.isEmpty());
         synchronizeAllTabControls();
-        hitNavigationTabs.removeAll();
-        for (SearchPanel engine : engines) {
-            engine.setCoordinated(true);
-            engine.setNavigationVisibilityOwnedByContainer(true);
-            engine.setFieldHighlight(fieldHighlight.isSelected());
-            hitNavigationTabs.addTab(engine.sectionTypeName(), engine);
-            unbindHitMarkers.add(SearchTabMarker.follow(hitNavigationTabs, engine, engine));
+        rebuildingNavigators = true;
+        try {
+            hitNavigationTabs.removeAll();
+            for (SearchPanel engine : engines) {
+                engine.setCoordinated(true);
+                engine.setNavigationVisibilityOwnedByContainer(true);
+                engine.setFieldHighlight(fieldHighlight.isSelected());
+                hitNavigationTabs.addTab(engine.sectionTypeName(), engine);
+                unbindHitMarkers.add(SearchTabMarker.follow(hitNavigationTabs, engine, engine));
+            }
+            if (selected != null && next.contains(selected)) selectNavigator(selected);
+        } finally {
+            rebuildingNavigators = false;
         }
-        if (selected != null && next.contains(selected)) hitNavigationTabs.setSelectedComponent(selected);
         if (moving) {
             engines.forEach(engine -> engine.syncCoordinatedQuery(field.getText()));
             updateHitNavigationVisibility();
@@ -238,6 +248,19 @@ public class MultiSearchBar extends JPanel {
         return hitNavigationTabs;
     }
 
+    public SearchPanel selectedNavigator() {
+        return (SearchPanel) hitNavigationTabs.getSelectedComponent();
+    }
+
+    public void selectNavigator(SearchPanel engine) {
+        if (engine == null) hitNavigationTabs.setSelectedIndex(-1);
+        else if (engines.contains(engine)) hitNavigationTabs.setSelectedComponent(engine);
+    }
+
+    public void onNavigatorSelected(Consumer<SearchPanel> listener) {
+        navigatorSelection = listener;
+    }
+
     // Single config dialog with one tab per class (classes as roots): each tab
     // hosts that section's editor. Apply belongs to the visible class tab; changing
     // one class's configuration must not re-run every hidden class section.
@@ -253,10 +276,7 @@ public class MultiSearchBar extends JPanel {
                             boolean sortConfiguration) {
         if (configDialog != null) configDialog.dispose();
         List<SearchPanel> sections = List.copyOf(engines);
-        JTabbedPane tabs = new JTabbedPane();
-        for (SearchPanel e : sections) {
-            tabs.addTab(e.sectionTypeName(), editor.apply(e));
-        }
+        JTabbedPane tabs = configTabs(sections, editor);
 
         JDialog dialog = new JDialog(
                 SwingUtilities.getWindowAncestor(this), title,
@@ -317,6 +337,14 @@ public class MultiSearchBar extends JPanel {
         dialog.pack();
         dialog.setLocationRelativeTo(this);
         dialog.setVisible(true);
+    }
+
+    JTabbedPane configTabs(List<SearchPanel> sections, Function<SearchPanel, JComponent> editor) {
+        JTabbedPane tabs = new JTabbedPane();
+        for (SearchPanel section : sections) tabs.addTab(section.sectionTypeName(), editor.apply(section));
+        SearchPanel selected = selectedNavigator();
+        if (selected != null && sections.contains(selected)) tabs.setSelectedIndex(sections.indexOf(selected));
+        return tabs;
     }
 
     /** Applies a tabbed configuration only to the section named by the visible tab. */

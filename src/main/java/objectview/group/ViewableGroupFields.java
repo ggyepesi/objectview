@@ -31,6 +31,9 @@ public final class ViewableGroupFields {
     private static final String PARENT = "parent";
     private static final String ROLE = "role";
 
+    /** Fields presented by the group browser's dedicated Members and Children tabs. */
+    public static final Set<String> NAVIGATION_FIELDS = Set.of(MEMBERS, CHILDREN);
+
     private static final List<FieldRef> COMMON = List.of(
             FieldRef.described(MEMBERS, "Members", FieldRole.NONE,
                     FieldKind.COLLECTION, FieldKind.REFERENCE,

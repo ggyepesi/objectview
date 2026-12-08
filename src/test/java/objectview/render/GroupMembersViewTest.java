@@ -141,7 +141,9 @@ class GroupMembersViewTest {
 
             // A group-only window has no separate class search engine.
             var toggle = findToggle(new MultiSearchBar(List.of(), context), "Top-level captions only");
-            var cards = find(view, VirtualizedCardList.class);
+            var groupTabs = find(view, javax.swing.JTabbedPane.class);
+            var members = (Container) groupTabs.getComponentAt(groupTabs.indexOfTab("Members"));
+            var cards = find(members, VirtualizedCardList.class);
             assertTrue(hasRenderedField(cards.buildIfNeeded(first), "detail"));
             assertTrue(toggle.isEnabled());
             toggle.doClick();
@@ -153,7 +155,7 @@ class GroupMembersViewTest {
                     "members shown after the toggle use the same choice");
             assertTrue(group.groups().setGroupDetailsExpanded(child, true));
             assertTrue(hasRenderedField(group.groups().groupDetailsComponent(child),
-                    "members"), "explicitly shown group fields stay open");
+                    "detail"), "explicitly shown group fields stay open");
 
             toggle.doClick();
             assertTrue(hasRenderedField(cards.buildIfNeeded(second), "detail"));

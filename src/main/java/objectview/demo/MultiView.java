@@ -1,6 +1,7 @@
 package objectview.demo;
 
 import objectview.Viewable;
+import objectview.render.GroupView;
 import objectview.render.RenderContext;
 import objectview.search.MultiSearchBar;
 import objectview.search.SearchPanel;
@@ -11,6 +12,7 @@ import objectview.viewconfig.FieldTypeSource;
 
 import javax.swing.*;
 import java.awt.*;
+import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.IdentityHashMap;
@@ -56,6 +58,8 @@ public class MultiView extends JPanel {
     private final JPanel center = new JPanel(new BorderLayout());
     private final JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
     private final SectionPages pages = new SectionPages();
+    private final PropertyChangeListener searchHitsChanged = event ->
+            pages.markHits(pages.bySection.get(sectionEngines.indexOf(event.getSource())));
     private Set<String> requestedVisibleSections;
     private Set<String> visibleSections = Set.of();
     private Consumer<Set<String>> visibilityListener = ignored -> { };
@@ -264,19 +268,12 @@ public class MultiView extends JPanel {
         // Visibility controls layout and search, not whether a loaded reference can
         // navigate. All class sections supply targets before cards are rendered.
         sections.forEach(section -> context.addTopLevels(section.objects()));
-        List<SearchPanel> engines = new ArrayList<>();
         for (Section s : sections) {
-            JComponent body = buildSection(s, columnsPerView, engines);
-            SearchableView view = sectionViews.get(sectionViews.size() - 1);
-            SearchPanel engine = view == null ? null : view.search();
             int index = sectionEngines.size();
-            if (engine != null) {
-                engine.onHitNavigation(() -> pages.reveal(index));
-                engine.addPropertyChangeListener(SearchPanel.HAS_SEARCH_HITS,
-                        event -> pages.markHits(pages.bySection.get(index)));
-            }
-            sectionEngines.add(engine);
+            sectionEngines.add(null);
             FloatingControls windowControls = new FloatingControls();
+            JComponent body = buildSection(s, columnsPerView,
+                    engine -> sectionSearchChanged(index, windowControls, engine));
             SectionHost host = hostSection(s.title(), body,
                     sections.size() > 1 ? closeSectionControl(s.key(), s.title()) : null,
                     windowControls, detached -> sectionMoved(index, windowControls, detached));
@@ -329,7 +326,8 @@ public class MultiView extends JPanel {
             }
         }
         header.add(controls);
-        searchBar = new MultiSearchBar(engines, context);
+        searchBar = new MultiSearchBar(List.of(), context);
+        searchBar.onNavigatorSelected(engine -> pages.reveal(sectionEngines.indexOf(engine)));
         header.add(searchBar);
         root.add(header, BorderLayout.NORTH);
         root.add(center, BorderLayout.CENTER);
@@ -407,6 +405,27 @@ public class MultiView extends JPanel {
         }
         updateDockedSearchVisibility();
         pages.markHits(pages.bySection.get(index));
+        pages.synchronizeSearchNavigation();
+    }
+
+    private void sectionSearchChanged(int index, FloatingControls header, SearchPanel engine) {
+        SearchPanel previous = sectionEngines.set(index, engine);
+        if (previous == engine) return;
+        if (previous != null) previous.removePropertyChangeListener(SearchPanel.HAS_SEARCH_HITS, searchHitsChanged);
+        if (engine != null) {
+            engine.onHitNavigation(() -> pages.reveal(index));
+            engine.addPropertyChangeListener(SearchPanel.HAS_SEARCH_HITS, searchHitsChanged);
+        }
+        if (searchBar == null) return;
+        if (inWindows.contains(index)) {
+            header.replaceEngine(engine);
+        } else {
+            boolean wasSelected = previous != null && previous == searchBar.selectedNavigator();
+            searchBar.moveEngines(dockedEngines());
+            if (wasSelected && engine != null) searchBar.selectNavigator(engine);
+            pages.synchronizeSearchNavigation();
+        }
+        pages.markHits(pages.bySection.get(index));
     }
 
     private void updateDockedSearchVisibility() {
@@ -423,14 +442,20 @@ public class MultiView extends JPanel {
                 JPanel navigation = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
                 navigation.add(new JButton(context.backAction()));
                 add(navigation, BorderLayout.NORTH);
-                if (engine != null) {
-                    search = new MultiSearchBar(List.of());
-                    add(search, BorderLayout.CENTER);
-                }
+            }
+            if (search != null) search.startFrom(searchBar);
+            replaceEngine(engine);
+        }
+
+        private void replaceEngine(SearchPanel engine) {
+            if (search == null && engine != null) {
+                search = new MultiSearchBar(List.of());
+                search.startFrom(searchBar);
+                add(search, BorderLayout.CENTER);
             }
             if (search != null) {
-                search.startFrom(searchBar);
-                search.moveEngines(List.of(engine));
+                search.moveEngines(engine == null ? List.of() : List.of(engine));
+                search.setVisible(engine != null);
             }
         }
 
@@ -440,12 +465,14 @@ public class MultiView extends JPanel {
     }
 
     private JComponent buildSection(
-            Section s, int columns, List<SearchPanel> engines) {
+            Section s, int columns, Consumer<SearchPanel> searchChanged) {
         if (s.customBody() != null) {
             sectionViews.add(null);
             JPanel body = new JPanel(new BorderLayout(4, 4));
             body.setBorder(BorderFactory.createTitledBorder(s.title()));
-            body.add(s.customBody().get(), BorderLayout.CENTER);
+            JComponent content = s.customBody().get();
+            body.add(content, BorderLayout.CENTER);
+            if (content instanceof GroupView group) group.coordinateSearch(s.key(), searchChanged);
             return body;
         }
         SearchableView view = SearchableView.builder(s.objects())
@@ -468,13 +495,7 @@ public class MultiView extends JPanel {
         body.setBorder(BorderFactory.createTitledBorder(
                 s.title() + "  (" + s.objects().size() + ")"));
 
-        if (!s.objects().isEmpty()) {
-            // A per-section search engine in coordinated mode: its own input +
-            // config toolbar is hidden (the shared bar owns those), but it keeps
-            // its own per-field results panel + per-panel navigation, and
-            // highlights this section's cards. Driven by the shared bar.
-            if (view.search() != null) engines.add(view.search());
-        }
+        if (!s.objects().isEmpty()) searchChanged.accept(view.search());
 
         body.add(view, BorderLayout.CENTER);
         return body;
@@ -609,7 +630,10 @@ public class MultiView extends JPanel {
 
         SectionPages() {
             tabs.setName("objectview.sections.tabs");
-            tabs.addChangeListener(ignored -> context.clearBack());
+            tabs.addChangeListener(ignored -> {
+                context.clearBack();
+                if (tabs.getParent() == center) synchronizeSearchNavigation();
+            });
         }
 
         private void rebuild() {
@@ -654,6 +678,7 @@ public class MultiView extends JPanel {
             } else if (!ordered.isEmpty()) {
                 center.add(ordered.get(0).body(), BorderLayout.CENTER);
             }
+            synchronizeSearchNavigation();
             center.revalidate();
             center.repaint();
         }
@@ -699,8 +724,19 @@ public class MultiView extends JPanel {
         }
 
         private void reveal(int index) {
-            if (!sectionHosts.get(index).revealWindow().getAsBoolean()) {
+            if (index >= 0 && !sectionHosts.get(index).revealWindow().getAsBoolean()) {
                 show(bySection.get(index));
+            }
+        }
+
+        private void synchronizeSearchNavigation() {
+            Page page = selectedPage();
+            if (page == null) return;
+            var searches = page.sections().stream().filter(index -> !inWindows.contains(index))
+                    .map(sectionEngines::get).filter(java.util.Objects::nonNull).toList();
+            SearchPanel selected = searchBar.selectedNavigator();
+            if (selected == null || !searches.contains(selected)) {
+                searchBar.selectNavigator(searches.isEmpty() ? null : searches.get(0));
             }
         }
 
