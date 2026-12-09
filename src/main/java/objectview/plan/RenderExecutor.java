@@ -250,7 +250,7 @@ public final class RenderExecutor {
                 // Rule 7: a scalar reference to an object with its own card is a link,
                 // even back to the card it sits in; a collection member is the
                 // collection's projection.
-                if (!member && representation == Representation.REFERENCE
+                if (target.navigationOnly() || !member && representation == Representation.REFERENCE
                         && topLevel.test(target)) {
                     return new Decision(Kind.NAVIGATION, at, field, representation, value,
                             object, false, 0, null);

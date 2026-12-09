@@ -595,6 +595,41 @@ public class RenderContext {
         return focusTopLevel(object, null);
     }
 
+    @FunctionalInterface
+    public interface ReferenceOpener {
+        /** Returns whether the host handles the link. Report a missing target on the EDT. */
+        boolean open(Viewable target, Component origin, Runnable unavailable);
+
+        /** Whether the host already knows this link has a target. A link it knows has
+         *  none renders as text from the start rather than after a click. */
+        default boolean available(Viewable target) { return true; }
+    }
+
+    private ReferenceOpener referenceOpener;
+    private final Set<ViewableIdentity> unavailableReferences = new java.util.HashSet<>();
+
+    public void setReferenceOpener(ReferenceOpener opener) {
+        referenceOpener = opener;
+    }
+
+    boolean referenceUnavailable(Viewable target) {
+        if (target == null) return false;
+        return unavailableReferences.contains(identityOf(target))
+                || target.navigationOnly() && referenceOpener != null && !referenceOpener.available(target);
+    }
+
+    boolean openReference(Viewable target, Component origin) {
+        if (target == null || !target.navigationOnly() || referenceOpener == null) return false;
+        if (referenceUnavailable(target)) {
+            RenderRefreshHost.refreshAncestor(origin);
+            return true;
+        }
+        return referenceOpener.open(target, origin, () -> {
+            unavailableReferences.add(identityOf(target));
+            RenderRefreshHost.refreshAncestor(origin);
+        });
+    }
+
     /** The link component identifies where the reader can return after navigation. */
     public boolean focusTopLevel(Object object, Component origin) {
         return focusWithReturn(object, NavMark.of(origin));
@@ -1122,6 +1157,7 @@ public class RenderContext {
         detail.typeSchemaResolver = typeSchemaResolver;
         detail.cardDecorator = cardDecorator;
         detail.valueLinker = valueLinker;
+        detail.referenceOpener = referenceOpener;
         return detail;
     }
 }

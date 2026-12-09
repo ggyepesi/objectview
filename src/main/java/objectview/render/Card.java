@@ -1030,6 +1030,10 @@ public class Card extends JPanel implements RenderedInstanceHost {
         @Override public JComponent navigation(RenderExecutor.Decision decision,
                                                PaintContext context) {
             RenderExecutor.Level object = decision.object();
+            if (renderContext.referenceUnavailable(object.target())) {
+                return new TextRow(context.label(), decision.at().path(),
+                        object.target().getDisplayName() + " (not available)");
+            }
             return maybeDecoratedReference(new ReferenceRow(
                     context.label(), decision.at().path(), object.target(), renderContext,
                     object.config(), objectPathTitle(object.target()), false, true, false,

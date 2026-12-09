@@ -310,6 +310,7 @@ public class ReferenceRow extends TextRow {
         if (target == null) {
             return;
         }
+        if (renderContext != null && renderContext.openReference(target, this)) return;
         boolean focused = renderContext != null && renderContext.focusTopLevel(target, this);
         if (NAV_DEBUG) {
             log.debug("[nav] openOrFocus target='" + target.getDisplayName()
@@ -319,14 +320,20 @@ public class ReferenceRow extends TextRow {
         if (focused) {
             return;
         }
-        openFullObject();
+        showFullObject(target, renderContext);
     }
 
     private void openFullObject() {
-        openFullObject(target, renderContext);
+        if (renderContext != null && renderContext.openReference(target, this)) return;
+        showFullObject(target, renderContext);
     }
 
     static void openFullObject(Viewable target, RenderContext context) {
+        if (context != null && context.openReference(target, null)) return;
+        showFullObject(target, context);
+    }
+
+    private static void showFullObject(Viewable target, RenderContext context) {
         if (target == null) return;
         new CardFrame(
                 target,

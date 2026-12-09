@@ -55,6 +55,9 @@ public interface Viewable {
      * address the same object. */
     default String identityTypeName() { return typeName(); }
 
+    /** This value carries an address and caption. Its fields belong to the target card. */
+    default boolean navigationOnly() { return false; }
+
     /** Classes assigned directly to this instance. Inheritance is resolved by the
      * owning domain, because the base-class relation belongs to the domain schema.
      * Ordinary Java-backed objects have their concrete runtime class as their one
