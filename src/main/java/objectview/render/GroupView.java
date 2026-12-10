@@ -13,6 +13,7 @@ import javax.swing.*;
 import javax.swing.tree.DefaultMutableTreeNode;
 import java.awt.*;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -27,6 +28,7 @@ public class GroupView extends JPanel {
     private final GroupList members;
     private final GroupList children;
     private final GroupTabs groupTabs;
+    private final boolean forest;
     private final JTabbedPane tabs = new JTabbedPane();
     private final String memberClass;
     private Consumer<ViewableGroup<?>> showGroupObserver = ignored -> { };
@@ -56,14 +58,22 @@ public class GroupView extends JPanel {
                      Viewable fieldConfigurationSample, FieldTypeSource fieldTypes,
                      List<SearchPanel.SubtypeConfig> subtypeConfigs) {
         this(rootGroup, fieldConfigurationSample, fieldTypes, null, null, renderContext,
-                memberClass, subtypeConfigs, null);
+                memberClass, subtypeConfigs, null, false);
     }
 
     public GroupView(ViewableGroup<?> rootGroup, RenderContext renderContext, String memberClass,
                      Viewable fieldConfigurationSample, FieldTypeSource fieldTypes,
                      List<SearchPanel.SubtypeConfig> subtypeConfigs, GroupTabs groupTabs) {
         this(rootGroup, fieldConfigurationSample, fieldTypes, null, null, renderContext,
-                memberClass, subtypeConfigs, groupTabs);
+                memberClass, subtypeConfigs, groupTabs, false);
+    }
+
+    /** A group outline beside ordinary class panels, with a hidden container root. */
+    public static GroupView forest(ViewableGroup<?> container, RenderContext context, String memberClass,
+                                   Viewable memberSample, FieldTypeSource memberFields,
+                                   List<SearchPanel.SubtypeConfig> subtypes, GroupTabs tabs) {
+        return new GroupView(container, memberSample, memberFields, null, null, context,
+                memberClass, subtypes, tabs, true);
     }
 
     /** {@code fieldSchemas}: an instance's own schema; {@code typeSchemas}: a declared
@@ -76,7 +86,7 @@ public class GroupView extends JPanel {
             java.util.function.Function<String, FieldSchema> typeSchemas) {
         this(rootGroup, fieldConfigurationSample, fieldTypes, fieldSchemas, typeSchemas,
                 new RenderContext(), fieldConfigurationSample == null
-                        ? "" : fieldConfigurationSample.typeName(), List.of(), null);
+                        ? "" : fieldConfigurationSample.typeName(), List.of(), null, false);
     }
 
     private GroupView(
@@ -86,9 +96,10 @@ public class GroupView extends JPanel {
             java.util.function.Function<Viewable, FieldSchema> fieldSchemas,
             java.util.function.Function<String, FieldSchema> typeSchemas,
             RenderContext renderContext, String memberClass, List<SearchPanel.SubtypeConfig> subtypeConfigs,
-            GroupTabs groupTabs) {
+            GroupTabs groupTabs, boolean forest) {
         super(new BorderLayout());
         this.groupTabs = groupTabs;
+        this.forest = forest;
         this.memberClass = memberClass;
         members = new GroupList(fieldConfigurationSample, fieldTypes, subtypeConfigs);
         children = new GroupList(groupTabs == null ? null : groupTabs.childSample(),
@@ -103,7 +114,7 @@ public class GroupView extends JPanel {
         });
         groupMembersView = new GroupMembersView(
                 rootGroup, group -> groupContent(group, renderContext),
-                JSplitPane.HORIZONTAL_SPLIT, false, 0.3, true, renderContext, groupTabs != null);
+                JSplitPane.HORIZONTAL_SPLIT, false, 0.3, true, renderContext, groupTabs != null, forest, true);
         treeView = groupMembersView.groups();
         if (groupTabs == null) {
             groupMembersView.showMemberScope(memberClass);
@@ -112,7 +123,6 @@ public class GroupView extends JPanel {
         }
         members.tabContent = new JPanel();
         tabs.addTab(groupTabs == null ? "Members" : groupTabs.memberTitle(), members.tabContent);
-        treeView.addDetailsTab(tabs);
         tabs.addChangeListener(ignored -> publishSearch());
         add(groupMembersView, BorderLayout.CENTER);
         showSelectedGroup();
@@ -130,9 +140,9 @@ public class GroupView extends JPanel {
         try {
             if (childGroups.isEmpty()) children.removeTab();
             else children.showInTab(groupTabs == null ? "Children" : groupTabs.childTitle(),
-                    childGroups, renderContext, "This group has no child groups.");
+                    childGroups, renderContext, "This group has no child groups.", null);
             members.showInTab(groupTabs == null ? "Members" : groupTabs.memberTitle(), directMembers, renderContext,
-                    "This group has no members.");
+                    "This group has no members.", group);
             if (!childGroups.isEmpty() && (childrenSelected || membersSelected && directMembers.isEmpty())) {
                 tabs.setSelectedComponent(children.tabContent);
             } else if (membersSelected || childrenSelected) tabs.setSelectedComponent(members.tabContent);
@@ -152,8 +162,8 @@ public class GroupView extends JPanel {
 
     private void publishSearch() {
         if (coordinatedSearch == null || updatingGroupTabs) return;
-        var selected = tabs.getSelectedComponent();
-        coordinatedSearch.accept(selected instanceof SearchableView view ? view.search() : null);
+        var view = tabs.getSelectedComponent() == children.tabContent ? children.view : members.view;
+        coordinatedSearch.accept(view == null ? null : view.search());
     }
 
     private final class GroupList {
@@ -176,16 +186,17 @@ public class GroupView extends JPanel {
         }
 
         void showInTab(String title, Collection<? extends Viewable> values,
-                RenderContext context, String emptyMessage) {
+                RenderContext context, String emptyMessage, ViewableGroup<?> evidenceGroup) {
             detachTabMarker.run();
             int index = tabs.indexOfComponent(tabContent);
-            JComponent content = show(values, context, emptyMessage);
+            JComponent content = GroupMembersView.withEvidence(evidenceGroup, context,
+                    show(values, context, emptyMessage));
             if (index < 0) tabs.insertTab(title, null, content, null, groupTabs == null ? 1 : 0);
             else tabs.setComponentAt(index, content);
             tabContent = content;
             SearchTabMarker.mark(tabs, content, false);
             detachTabMarker = view == null || view.search() == null ? () -> {}
-                    : SearchTabMarker.follow(tabs, view, view.search());
+                    : SearchTabMarker.follow(tabs, content, view.search());
         }
 
         void removeTab() {
@@ -216,13 +227,23 @@ public class GroupView extends JPanel {
                     .subtypeConfigs(subtypes).renderContext(context).columns(2)
                     .sectionName(searchName()).coordinated(coordinatedSearch != null)
                     .inlineControls(coordinatedSearch == null).emptyMessage(emptyMessage)
-                    .hiddenFields(this == children ? ViewableGroupFields.NAVIGATION_FIELDS : Set.of())
-                    .linkedProjection(this == children || groupTabs != null).mode(mode)
+                    .hiddenFields(this == children ? childStructureFields(values) : Set.of())
+                    .linkedProjection(this == children || groupTabs != null || forest).mode(mode)
                     .configState(config).controlsExpanded(searchExpanded).build();
             if (sorted || coordinatedSearch == null && !query.isBlank()) {
                 view.restoreInteraction(coordinatedSearch == null ? query : "", sorted);
             }
             return view;
+        }
+
+        private Set<String> childStructureFields(Collection<? extends Viewable> values) {
+            Set<String> hidden = new LinkedHashSet<>(ViewableGroupFields.NAVIGATION_FIELDS);
+            hidden.add(ViewableGroupFields.DESCRIPTION_FIELD);
+            hidden.add(ViewableGroupFields.KEY_REF);
+            for (Viewable value : values) {
+                if (value instanceof ViewableGroup<?> group) hidden.addAll(group.membershipEvidenceFields());
+            }
+            return hidden;
         }
 
         private String searchName() {

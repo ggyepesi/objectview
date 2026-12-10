@@ -25,14 +25,15 @@ import java.util.Set;
  */
 public final class ViewableGroupFields {
 
-    private static final String MEMBERS = "members";
-    private static final String KEY_REF = "keyRef";
-    private static final String CHILDREN = "children";
+    public static final String MEMBERS = "members";
+    public static final String KEY_REF = "keyRef";
+    public static final String CHILDREN = "children";
     private static final String PARENT = "parent";
     private static final String ROLE = "role";
 
     /** Fields presented by the group browser's dedicated Members and Children tabs. */
     public static final Set<String> NAVIGATION_FIELDS = Set.of(MEMBERS, CHILDREN);
+    public static final String DESCRIPTION_FIELD = "description";
 
     private static final List<FieldRef> COMMON = List.of(
             FieldRef.described(MEMBERS, "Members", FieldRole.NONE,
@@ -63,8 +64,17 @@ public final class ViewableGroupFields {
     }
 
     /** Common group fields followed by non-conflicting host fields. */
-    @SuppressWarnings("unchecked")
     public static FieldSet of(ViewableGroup<?> group, FieldSet additional) {
+        return of(group, additional, true);
+    }
+
+    /** A group template defines its additional fields explicitly in its description. */
+    public static FieldSet describedGroup(ViewableGroup<?> group, FieldSet description) {
+        return of(group, description, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static FieldSet of(ViewableGroup<?> group, FieldSet additional, boolean extendMemberFields) {
         if (group == null) throw new IllegalArgumentException("ViewableGroup is required");
         // Computed only when a caller actually lists the fields or reads a field the
         // group itself does not answer: scanning every member's fields on each caption,
@@ -72,7 +82,7 @@ public final class ViewableGroupFields {
         // for this FieldSet only, so a later FieldSet sees edited member values.
         Map<String, DerivedField>[] memo = new Map[1];
         java.util.function.Supplier<Map<String, DerivedField>> derived = () -> {
-            if (memo[0] == null) memo[0] = unanimousMemberFields(group);
+            if (memo[0] == null) memo[0] = extendMemberFields ? unanimousMemberFields(group) : Map.of();
             return memo[0];
         };
         FieldSet backing = new FieldSet() {

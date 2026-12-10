@@ -9,7 +9,6 @@ import objectview.field.FieldPath;
 import objectview.field.FieldProperties;
 import objectview.render.Card;
 import objectview.render.GroupView;
-import objectview.render.GroupTreeView;
 import objectview.render.TextBlock;
 import objectview.view.SearchableView;
 import org.junit.jupiter.api.Test;
@@ -26,7 +25,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,8 +92,6 @@ class EmptyFieldsToggleTest {
             multi.build(1);
             group.getTree().getActionMap().get("showGroup").actionPerformed(
                     new ActionEvent(group.getTree(), ActionEvent.ACTION_PERFORMED, "showGroup"));
-            var outline = (GroupTreeView) group.getMainPanel();
-            assertTrue(outline.setGroupDetailsExpanded(root, true));
             var groupTabs = find(group, JTabbedPane.class);
             var members = (SearchableView) groupTabs.getComponentAt(groupTabs.indexOfTab("Members"));
             assertTrue(members.search().viewEditor().uncheckFieldPath(FieldPath.of("unselected")));
@@ -107,8 +103,7 @@ class EmptyFieldsToggleTest {
             showEmpty.doClick();
             assertNotNull(field(card(members, item), "empty"));
             assertNull(field(card(members, item), "unselected"));
-            var details = find((Container) groupTabs.getSelectedComponent(), Card.class);
-            assertNull(field(details, "members"));
+            assertEquals(-1, groupTabs.indexOfTab("Group fields"));
 
             showEmpty.doClick();
 
@@ -118,21 +113,14 @@ class EmptyFieldsToggleTest {
                     "refreshing member cards must keep their field selection");
 
             group.getTree().setSelectionRow(1);
-            assertTrue(outline.setGroupDetailsExpanded(child, true));
             var childMembers = find(group, SearchableView.class);
             assertNull(field(card(childMembers, childItem), "empty"),
                     "a newly shown group inherits the current empty-field choice");
             assertNull(field(card(childMembers, childItem), "unselected"),
                     "switching groups must keep the member view's field selection");
-            var before = find((Container) groupTabs.getSelectedComponent(), Card.class);
-            assertNull(field(before, "children"));
-
             showEmpty.doClick();
             assertNotNull(field(card(childMembers, childItem), "empty"));
             assertNull(field(card(childMembers, childItem), "unselected"));
-            var after = find((Container) groupTabs.getSelectedComponent(), Card.class);
-            assertNotSame(before, after, "the open group fields are redrawn");
-            assertNull(field(after, "children"));
         });
     }
 

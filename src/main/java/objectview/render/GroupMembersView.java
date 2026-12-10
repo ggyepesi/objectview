@@ -1,11 +1,13 @@
 package objectview.render;
 
 import objectview.Viewable;
+import objectview.field.FieldPath;
 import objectview.group.ViewableGroup;
 
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -30,6 +32,8 @@ public final class GroupMembersView extends JPanel {
     private final JPanel members = new JPanel(new BorderLayout());
     private final Function<ViewableGroup<?>, JComponent> memberView;
     private final boolean showOnSelection;
+    private final RenderContext renderContext;
+    private JComponent heading;
     private final List<Runnable> detachNavigation = new ArrayList<>();
     private boolean disposed;
     private Consumer<ViewableGroup<?>> selectionHandler = ignored -> {};
@@ -65,19 +69,28 @@ public final class GroupMembersView extends JPanel {
             boolean showOnSelection,
             RenderContext renderContext) {
         this(root, memberView, orientation, membersFirst, resizeWeight, showOnSelection,
-                renderContext, false);
+                renderContext, false, false, false);
+    }
+
+    /** A modeled-group scope with its description link and evidence above the member list. */
+    public GroupMembersView(ViewableGroup<?> root, Function<ViewableGroup<?>, JComponent> memberView,
+            int orientation, double resizeWeight, RenderContext renderContext, String memberClass) {
+        this(root, group -> withEvidence(group, renderContext, memberView.apply(group)),
+                orientation, false, resizeWeight, true, renderContext, false, false, true);
+        showMemberScope(memberClass);
     }
 
     /** With linked member cards, the main instance sections own member navigation. */
     GroupMembersView(ViewableGroup<?> root,
             Function<ViewableGroup<?>, JComponent> memberView, int orientation,
             boolean membersFirst, double resizeWeight, boolean showOnSelection,
-            RenderContext renderContext, boolean linkMembers) {
+            RenderContext renderContext, boolean linkMembers, boolean forest, boolean memberPane) {
         super(new BorderLayout());
         this.memberView = Objects.requireNonNull(memberView, "memberView");
         this.showOnSelection = showOnSelection;
+        this.renderContext = Objects.requireNonNull(renderContext, "renderContext");
         groups = new GroupTreeView(Objects.requireNonNull(root, "root"),
-                Objects.requireNonNull(renderContext, "renderContext"));
+                renderContext, forest);
         groups.setShowGroupHandler(group -> {
             if (!showOnSelection || shownGroup != group) showGroup(group);
         });
@@ -85,8 +98,9 @@ public final class GroupMembersView extends JPanel {
             selectionHandler.accept(group);
             if (this.showOnSelection) showGroup(group);
         });
-        if (!linkMembers) registerMemberRevealers(root, renderContext);
-        registerGroupRevealers(root, renderContext, linkMembers);
+        if (!linkMembers && !forest) registerMemberRevealers(root, renderContext);
+        if (memberPane) groups.useMemberPane();
+        registerGroupRevealers(root, renderContext, linkMembers || forest || memberPane, forest, memberPane);
         groups.setShowButtonVisible(!showOnSelection);
         JComponent first = membersFirst ? members : groups;
         JComponent second = membersFirst ? groups : members;
@@ -130,42 +144,46 @@ public final class GroupMembersView extends JPanel {
                         member, () -> revealMemberGroup(member, owner))));
     }
 
-    /** A modeled group's own instance is presented by its outline's details card.
-     * A facet key is a different instance and keeps its ordinary card owner. */
+    /** A group link reveals its outline. An ordinary description keeps its own card owner. */
     private void registerGroupRevealers(ViewableGroup<?> root, RenderContext context,
-            boolean includeDescendants) {
+            boolean includeDescendants, boolean forest, boolean memberPane) {
         Map<Viewable, ViewableGroup<?>> entities = new IdentityHashMap<>();
-        addGroupEntity(root, entities);
+        if (!forest) addGroupEntity(root, entities, false);
         // These are the group instances represented by this section, not by a
         // different group's descendant outline also projected into this tree.
         if (includeDescendants) {
-            collectGroupEntities(root, entities, Collections.newSetFromMap(new IdentityHashMap<>()));
+            var seen = Collections.newSetFromMap(new IdentityHashMap<ViewableGroup<?>, Boolean>());
+            root.getChildren().forEach(group -> collectGroupEntities(group, entities, seen, forest));
         } else {
-            root.getChildren().forEach(group -> addGroupEntity(group, entities));
+            root.getChildren().forEach(group -> addGroupEntity(group, entities, false));
         }
         if (entities.isEmpty()) return;
         context.addTopLevels(entities.keySet());
-        entities.forEach((entity, group) -> detachNavigation.add(context.registerTopLevelRevealer(
-                entity, () -> groups.setGroupDetailsExpanded(group, true))));
+        entities.forEach((entity, group) -> detachNavigation.add(context.registerTopLevelRevealer(entity, () -> {
+            if (memberPane) selectGroup(group, true);
+            else groups.setGroupDetailsExpanded(group, true);
+        })));
         Function<Object, JComponent> resolver = target -> {
             ViewableGroup<?> group = entities.get(target);
-            return group == null ? null : groups.groupDetailsComponent(group);
+            if (group == null) return null;
+            if (memberPane) return shownGroup == group ? members : null;
+            return groups.groupDetailsComponent(group);
         };
         context.addTopLevelResolver(resolver);
         detachNavigation.add(() -> context.removeTopLevelResolver(resolver));
     }
 
     private static void collectGroupEntities(ViewableGroup<?> group,
-            Map<Viewable, ViewableGroup<?>> entities, Set<ViewableGroup<?>> seen) {
+            Map<Viewable, ViewableGroup<?>> entities, Set<ViewableGroup<?>> seen, boolean forest) {
         if (!seen.add(group)) return;
-        addGroupEntity(group, entities);
-        group.getChildren().forEach(child -> collectGroupEntities(child, entities, seen));
+        addGroupEntity(group, entities, forest);
+        group.getChildren().forEach(child -> collectGroupEntities(child, entities, seen, forest));
     }
 
     private static void addGroupEntity(ViewableGroup<?> group,
-            Map<Viewable, ViewableGroup<?>> entities) {
+            Map<Viewable, ViewableGroup<?>> entities, boolean forest) {
         Viewable target = group.groupCardTarget();
-        if (target != null) entities.putIfAbsent(target, group);
+        if (target != null) entities.putIfAbsent(forest ? group : target, group);
     }
 
     private void revealMemberGroup(Viewable member, ViewableGroup<?> owner) {
@@ -212,12 +230,45 @@ public final class GroupMembersView extends JPanel {
 
     private void updateMemberScope() {
         if (memberClassCaption == null) return;
+        if (heading != null) members.remove(heading);
+        heading = null;
         String caption = shownGroup == null ? "No group selected"
                 : groupScope ? shownGroup.getDisplayName() : "Members of " + shownGroup.getDisplayName();
         if (shownGroup != null && !memberClassCaption.isBlank()) {
             caption += " — " + memberClassCaption;
         }
-        members.setBorder(BorderFactory.createTitledBorder(caption));
+        Viewable description = shownGroup == null ? null : shownGroup.description();
+        if (description == null) {
+            members.setBorder(BorderFactory.createTitledBorder(caption));
+        } else {
+            members.setBorder(BorderFactory.createEmptyBorder(3, 5, 3, 5));
+            heading = new ReferenceRow("", FieldPath.ROOT, description, renderContext, null,
+                    caption, false, true, caption, null);
+            heading.setName("objectview.group.description");
+            members.add(heading, BorderLayout.NORTH);
+        }
+    }
+
+    static JComponent withEvidence(ViewableGroup<?> group, RenderContext context, JComponent content) {
+        if (group == null || group.membershipEvidenceFields().isEmpty()) return content;
+        var config = Card.literal(group, null, context);
+        config.getFields().keySet().retainAll(group.membershipEvidenceFields());
+        if (config.getFields().isEmpty()) return content;
+        var evidence = new Card(group, config.rootsFolded(false), context, false, true);
+        // Expanded evidence can be long. Keep the member browser visible underneath it.
+        var scroll = new JScrollPane(evidence, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER) {
+            @Override public Dimension getPreferredSize() {
+                var size = super.getPreferredSize();
+                return new Dimension(size.width, Math.min(size.height, 180));
+            }
+        };
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setName("objectview.group.membershipEvidence");
+        var result = new JPanel(new BorderLayout());
+        result.add(scroll, BorderLayout.NORTH);
+        result.add(content, BorderLayout.CENTER);
+        return result;
     }
 
     public void showGroup(ViewableGroup<?> group) {

@@ -11,6 +11,8 @@ public record GroupNode(ViewableGroup<?> group) {
 
     @Override
     public String toString() {
-        return group.getDisplayName() + " (" + group.getMembers().size() + ")";
+        // Inferred children are subsets of the group's members and add no new members.
+        int count = StrictMemberHierarchy.distinctMemberCount(group.branchMembers());
+        return group.getDisplayName() + " (" + count + ")";
     }
 }

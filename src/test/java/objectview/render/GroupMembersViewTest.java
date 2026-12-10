@@ -57,6 +57,36 @@ class GroupMembersViewTest {
         assertEquals("Entity relations (1)", new GroupNode(child).toString());
     }
 
+    @Test void everyOutlineRowCountsDistinctMembersInItsWholeBranch() {
+        EdtTests.onEdt(() -> {
+            var root = new OrderedGroup("All");
+            var branch = root.child("Biota");
+            var first = branch.child("First family");
+            var second = branch.child("Second family");
+            var shared = first.child("Shared group");
+            second.linkChild(shared);
+            var empty = branch.child("Empty group");
+            shared.addMember(new Item("Q1"));
+            first.addMember(new Item("Q2"));
+            second.addMember(new Item("Q2"));
+            root.addMember(new Item("Q3"));
+
+            var outline = new GroupTreeView(root);
+            assertEquals("All (3)", outline.getTree().getModel().getRoot().toString());
+            assertTrue(outline.selectGroup(branch, false));
+            assertEquals("Biota (2)", outline.getTree().getLastSelectedPathComponent().toString());
+            assertTrue(branch.getMembers().isEmpty(), "the row count leaves the group's members as declared");
+            assertTrue(outline.selectGroup(first, false));
+            assertEquals("First family (2)", outline.getTree().getLastSelectedPathComponent().toString());
+            assertTrue(outline.selectGroup(second, false));
+            assertEquals("Second family (2)", outline.getTree().getLastSelectedPathComponent().toString());
+            assertTrue(outline.selectGroup(shared, false));
+            assertEquals("Shared group (1)", outline.getTree().getLastSelectedPathComponent().toString());
+            assertTrue(outline.selectGroup(empty, false));
+            assertEquals("Empty group (0)", outline.getTree().getLastSelectedPathComponent().toString());
+        });
+    }
+
     @Test void hierarchyAndOrdinaryGroupFieldsExpandIndependently() {
         Group root = new Group("All");
         Group child = root.getOrCreateChild("Entity relations");
@@ -126,7 +156,7 @@ class GroupMembersViewTest {
         }
     }
 
-    @Test void captionsOnlyUpdatesTheGroupMembersButNotTheGroupFieldsDisclosure() {
+    @Test void captionsOnlyUpdatesTheGroupMembersAcrossSelections() {
         EdtTests.onEdt(() -> {
             Group root = new Group("All");
             Item first = new Item("Q1");
@@ -153,9 +183,11 @@ class GroupMembersViewTest {
             cards = find(view, VirtualizedCardList.class);
             assertFalse(hasRenderedField(cards.buildIfNeeded(second), "detail"),
                     "members shown after the toggle use the same choice");
-            assertTrue(group.groups().setGroupDetailsExpanded(child, true));
-            assertTrue(hasRenderedField(group.groups().groupDetailsComponent(child),
-                    "detail"), "explicitly shown group fields stay open");
+            assertEquals(-1, groupTabs.indexOfTab("Group fields"));
+            var split = find(view, JSplitPane.class);
+            var heading = ((JPanel) split.getRightComponent()).getBorder();
+            assertTrue(heading instanceof javax.swing.border.TitledBorder,
+                    "A text group has a plain heading");
 
             toggle.doClick();
             assertTrue(hasRenderedField(cards.buildIfNeeded(second), "detail"));
@@ -443,7 +475,7 @@ class GroupMembersViewTest {
                 assertEquals(branch, groupAt(outline, 0));
 
                 // This is the reveal used by an ordinary group-entity reference.
-                assertTrue(outline.setGroupDetailsExpanded(parent, true));
+                assertTrue(outline.selectGroup(parent, true));
                 assertEquals(root, groupAt(outline, 0));
                 assertEquals(parent, outline.selectedGroup());
                 buttons(outline, "Return to Branch").get(0).doClick();

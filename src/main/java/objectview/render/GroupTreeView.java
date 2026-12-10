@@ -18,7 +18,6 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
-import javax.swing.JTabbedPane;
 import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.JTree;
@@ -55,10 +54,11 @@ import java.util.prefs.Preferences;
  *
  * <p>The {@link JTree} remains the one group outline: it owns counts, selection and
  * keyboard navigation. The selected group can reveal its ordinary ObjectView card in
- * one details area, hosted below the outline or in the group's tabs.</p>
+ * one details area for standalone outlines.</p>
  */
 public class GroupTreeView extends JPanel {
     private final ViewableGroup<?> rootGroup;
+    private final boolean forest;
     private final RenderContext renderContext;
     private final Runnable detachEmptyFieldsListener;
     private final JTree tree;
@@ -89,7 +89,7 @@ public class GroupTreeView extends JPanel {
     private ViewableGroup<?> detailsGroup;
     private Card detailsCard;
     private boolean detailsExpanded;
-    private JTabbedPane detailsTabs;
+    private boolean standaloneDetails = true;
     private List<ViewableGroup<?>> searchMatches = List.of();
     private int searchMatchIndex = -1;
 
@@ -98,7 +98,12 @@ public class GroupTreeView extends JPanel {
     }
 
     public GroupTreeView(ViewableGroup<?> rootGroup, RenderContext renderContext) {
+        this(rootGroup, renderContext, false);
+    }
+
+    GroupTreeView(ViewableGroup<?> rootGroup, RenderContext renderContext, boolean forest) {
         this.rootGroup = java.util.Objects.requireNonNull(rootGroup, "rootGroup");
+        this.forest = forest;
         this.renderContext = java.util.Objects.requireNonNull(
                 renderContext, "renderContext");
         setLayout(new BorderLayout(4, 4));
@@ -110,7 +115,7 @@ public class GroupTreeView extends JPanel {
 
         fullRoot = buildNode(rootGroup, false);
         tree = new JTree(new DefaultTreeModel(fullRoot));
-        tree.setRootVisible(true);
+        tree.setRootVisible(!forest);
         tree.setShowsRootHandles(true);
         tree.setToggleClickCount(0); // Keep caption selection separate from the disclosure arrow.
         tree.addTreeWillExpandListener(new TreeWillExpandListener() {
@@ -136,7 +141,7 @@ public class GroupTreeView extends JPanel {
                 showSelectedGroup();
             }
         });
-        tree.expandRow(0);
+        tree.expandPath(new TreePath(fullRoot));
         expandInitiallyVisibleNodes();
         tree.setSelectionRow(0);
         treeScrollPane = new JScrollPane(tree);
@@ -192,10 +197,17 @@ public class GroupTreeView extends JPanel {
         add(controls, BorderLayout.SOUTH);
     }
 
-    private static DefaultMutableTreeNode buildNode(
+    private DefaultMutableTreeNode buildNode(
             ViewableGroup<?> group, boolean sortByName) {
         Set<ViewableGroup<?>> placed = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<ViewableGroup<?>> path = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (forest) {
+            var container = new OutlineNode(group);
+            var roots = new ArrayList<>(group.getChildren());
+            order(roots, sortByName);
+            for (var root : roots) container.add(buildSemanticNode(root, Map.of(), placed, path, sortByName));
+            return container;
+        }
         return buildSemanticNode(group, Map.of(), placed, path, sortByName);
     }
 
@@ -317,10 +329,12 @@ public class GroupTreeView extends JPanel {
 
     private void installRoot(DefaultMutableTreeNode root, ViewableGroup<?> selected) {
         // Keep the full outline intact. Swing uses paths relative to its current root.
-        ((DefaultTreeModel) tree.getModel()).setRoot(root == null ? fullRoot : root);
-        tree.expandRow(0);
+        DefaultMutableTreeNode shown = root == null ? fullRoot : root;
+        ((DefaultTreeModel) tree.getModel()).setRoot(shown);
+        tree.setRootVisible(!forest || shown != fullRoot);
+        tree.expandPath(new TreePath(shown));
         expandInitiallyVisibleNodes();
-        TreePath selection = pathFor(selected);
+        TreePath selection = forest && selected == rootGroup ? null : pathFor(selected);
         if (selection == null) {
             tree.setSelectionRow(0);
         } else {
@@ -366,7 +380,8 @@ public class GroupTreeView extends JPanel {
         Collection<?> members;
         String ignored = "";
         if (selection.isEmpty()) {
-            members = branchMembers(selectedGroup());
+            var group = selectedGroup();
+            members = group == null ? List.of() : group.branchMembers();
         } else {
             Set<Object> outlined = outlineMembers();
             members = selection.stream().filter(outlined::contains).toList();
@@ -399,22 +414,6 @@ public class GroupTreeView extends JPanel {
             }
             choices.show(focusCommon, 0, focusCommon.getHeight());
         }
-    }
-
-    private static Set<Viewable> branchMembers(ViewableGroup<?> group) {
-        Set<Viewable> members = Collections.newSetFromMap(new IdentityHashMap<>());
-        if (group == null) return members;
-        Set<ViewableGroup<?>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        var pending = new ArrayDeque<ViewableGroup<?>>();
-        pending.add(group);
-        while (!pending.isEmpty()) {
-            var current = pending.removeFirst();
-            if (!visited.add(current)) continue;
-            members.addAll(current.getMembers());
-            // Inferred children are leaf groups whose members are already a subset.
-            pending.addAll(current.getChildren());
-        }
-        return members;
     }
 
     private Set<Object> outlineMembers() {
@@ -562,6 +561,7 @@ public class GroupTreeView extends JPanel {
                 .breadthFirstEnumeration();
         while (nodes.hasMoreElements()) {
             DefaultMutableTreeNode node = (DefaultMutableTreeNode) nodes.nextElement();
+            if (forest && node == fullRoot) continue;
             ViewableGroup<?> group = getViewableGroup(node);
             String name = group == null ? "" : String.valueOf(group.getDisplayName());
             if (name.toLowerCase(java.util.Locale.ROOT).contains(query)) matches.add(group);
@@ -605,24 +605,14 @@ public class GroupTreeView extends JPanel {
         if (selected != null && showGroupHandler != null) showGroupHandler.accept(selected);
     }
 
-    /** Hosts the same selected-group card in the owner's tab deck. */
-    void addDetailsTab(JTabbedPane tabs) {
-        detailsTabs = tabs;
+    /** The member pane owns the selected group's heading and evidence. */
+    void useMemberPane() {
+        standaloneDetails = false;
         controls.remove(detailsButton);
         controls.setVisible(controls.getComponentCount() > 0);
-        tabs.addTab("Group fields", detailsScrollPane);
-        tabs.addChangeListener(event -> {
-            detailsExpanded = tabs.getSelectedComponent() == detailsScrollPane;
-            if (detailsExpanded) showDetails(selectedGroup());
-        });
     }
 
     private void setDetailsExpanded(boolean expanded) {
-        if (detailsTabs != null) {
-            if (expanded) detailsTabs.setSelectedComponent(detailsScrollPane);
-            else if (detailsExpanded) detailsTabs.setSelectedIndex(0);
-            return;
-        }
         detailsExpanded = expanded && selectedGroup() != null;
         detailsButton.setSelected(detailsExpanded);
         detailsButton.setText(detailsExpanded
@@ -646,10 +636,24 @@ public class GroupTreeView extends JPanel {
         if (group == null || group == detailsGroup && detailsCard != null) return;
         detailsGroup = group;
         detailsHost.removeAll();
-        var config = detailsTabs == null ? null : Card.literal(group, null, renderContext);
+        Viewable description = group.description();
+        var config = description == null ? null : Card.literal(group, null, renderContext);
         if (config != null) config.getFields().keySet().removeAll(ViewableGroupFields.NAVIGATION_FIELDS);
+        if (description != null) {
+            config.getFields().keySet().removeAll(List.of(ViewableGroupFields.DESCRIPTION_FIELD, ViewableGroupFields.KEY_REF));
+        }
         detailsCard = new Card(group, config, renderContext, false, true);
-        detailsHost.add(detailsCard, BorderLayout.NORTH);
+        if (description == null) {
+            detailsHost.add(detailsCard, BorderLayout.NORTH);
+        } else {
+            // The description has a card of its own. Render it as part of this
+            // group view, using the same schema and link context as the class panel.
+            JPanel fields = new JPanel();
+            fields.setLayout(new javax.swing.BoxLayout(fields, javax.swing.BoxLayout.Y_AXIS));
+            fields.add(detailsCard);
+            fields.add(new Card(description, Card.literal(description, null, renderContext), renderContext, false, true));
+            detailsHost.add(fields, BorderLayout.NORTH);
+        }
         detailsHost.revalidate();
         detailsHost.repaint();
     }
@@ -753,6 +757,7 @@ public class GroupTreeView extends JPanel {
 
     /** Select and optionally show a group by identity. */
     public boolean selectGroup(ViewableGroup<?> target, boolean show) {
+        if (forest && target == rootGroup) return false;
         TreePath path = pathFor(target);
         if (path == null && isFocused() && findNode(fullRoot, group -> group == target) != null) {
             showOutline(fullRoot, target);
@@ -781,6 +786,7 @@ public class GroupTreeView extends JPanel {
 
     /** Select a group and show or hide the one shared details area. */
     public boolean setGroupDetailsExpanded(ViewableGroup<?> group, boolean expanded) {
+        if (!standaloneDetails) return false;
         if (!selectGroup(group, false)) return false;
         setDetailsExpanded(expanded);
         return true;
@@ -792,7 +798,8 @@ public class GroupTreeView extends JPanel {
 
     // Test seam: proves that the details body is the ordinary ObjectView card.
     JComponent groupDetailsComponent(ViewableGroup<?> group) {
-        return detailsExpanded && detailsGroup == group ? detailsCard : null;
+        if (!detailsExpanded || detailsGroup != group) return null;
+        return group.description() == null ? detailsCard : detailsHost;
     }
 
     // Test seam: the details card must not fork rendering/navigation policy.

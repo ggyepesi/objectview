@@ -66,6 +66,10 @@ public final class StrictMemberHierarchy {
         return parents(candidates, members, participates, (parent, child) -> true);
     }
 
+    static int distinctMemberCount(Collection<? extends Viewable> members) {
+        return keys(members).size();
+    }
+
     private static Set<MemberKey> keys(Collection<? extends Viewable> members) {
         if (members == null || members.isEmpty()) return Set.of();
         Set<MemberKey> result = new LinkedHashSet<>();

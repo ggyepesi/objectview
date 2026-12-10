@@ -299,8 +299,8 @@ public class MultiView extends JPanel {
         if (sections.size() > 1) {
             visibilityControl = new SectionVisibilityControl(sectionNoun,
                     sections.stream().map(section -> new SectionVisibilityControl.Option(
-                            section.key(), section.title() + " ("
-                                    + section.objects().size() + ")")).toList(),
+                            section.key(), section.customBody() != null && section.objects().isEmpty()
+                                    ? section.title() : section.title() + " (" + section.objects().size() + ")")).toList(),
                     initial,
                     selected -> applyVisibleSections(selected, true));
             controls.add(visibilityControl, BorderLayout.WEST);
@@ -472,7 +472,7 @@ public class MultiView extends JPanel {
             body.setBorder(BorderFactory.createTitledBorder(s.title()));
             JComponent content = s.customBody().get();
             body.add(content, BorderLayout.CENTER);
-            if (content instanceof GroupView group) group.coordinateSearch(s.key(), searchChanged);
+            if (content instanceof GroupView group) group.coordinateSearch(s.title(), searchChanged);
             return body;
         }
         SearchableView view = SearchableView.builder(s.objects())
@@ -685,9 +685,8 @@ public class MultiView extends JPanel {
 
         private void addPage(List<Integer> indices) {
             if (indices.isEmpty()) return;
-            String title = indices.size() == 1 ? sections.get(indices.get(0)).title()
-                    : indices.stream().map(i -> sections.get(i).key())
-                            .collect(Collectors.joining(" · "));
+            String title = indices.stream().map(i -> sections.get(i).title())
+                    .collect(Collectors.joining(" · "));
             JPanel body = new JPanel(new BorderLayout());
             body.add(layout(indices), BorderLayout.CENTER);
             Page page = new Page(List.copyOf(indices), title, body);

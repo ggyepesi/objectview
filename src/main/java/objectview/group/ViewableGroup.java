@@ -3,10 +3,14 @@ package objectview.group;
 import objectview.Viewable;
 import objectview.field.FieldSet;
 
+import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * A named hierarchical grouping of {@link Viewable} members — the READ contract the
@@ -44,7 +48,13 @@ public interface ViewableGroup<T extends Viewable> extends Viewable {
      *  a member. */
     Viewable getKeyRef();
 
-    /** The target of a link to this group's own details, when it has a navigable card. */
+    /** Optional ordinary instance supplying the description of this group. */
+    default Viewable description() { return null; }
+
+    /** Group-owned evidence fields shown alongside the members. */
+    default Set<String> membershipEvidenceFields() { return Set.of(); }
+
+    /** The target of a link that reveals this group in the outline. */
     default Viewable groupCardTarget() {
         Viewable entity = getKeyRef();
         return entity != null && Objects.equals(identityTypeName(), entity.identityTypeName())
@@ -80,6 +90,21 @@ public interface ViewableGroup<T extends Viewable> extends Viewable {
     // Defaults so every implementation shares one definition; a concrete group only supplies
     // its children/members/parent and these fall out. MutableViewableGroup re-declares the
     // child-returning ones covariantly (returning its self-type G).
+
+    /** The loaded members reachable from this node, including members held here. */
+    default Set<T> branchMembers() {
+        Set<T> members = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<ViewableGroup<T>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        var pending = new ArrayDeque<ViewableGroup<T>>();
+        pending.add(this);
+        while (!pending.isEmpty()) {
+            var group = pending.removeFirst();
+            if (!visited.add(group)) continue;
+            members.addAll(group.getMembers());
+            pending.addAll(group.getChildren());
+        }
+        return members;
+    }
 
     /** The child filed under {@code name} (its {@link #groupKey()}), or null. */
     default ViewableGroup<T> getChild(String name) {
