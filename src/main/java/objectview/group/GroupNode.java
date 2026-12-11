@@ -1,6 +1,10 @@
 package objectview.group;
 
-public record GroupNode(ViewableGroup<?> group) {
+public record GroupNode(ViewableGroup<?> group, boolean showCount, boolean countFirst) {
+    public GroupNode(ViewableGroup<?> group) {
+        this(group, true, false);
+    }
+
     public String getName() {
         return group.getDisplayName();
     }
@@ -9,10 +13,10 @@ public record GroupNode(ViewableGroup<?> group) {
         return group.getFullName();
     }
 
-    @Override
-    public String toString() {
-        // Inferred children are subsets of the group's members and add no new members.
+    @Override public String toString() {
+        if (!showCount) return getName();
         int count = StrictMemberHierarchy.distinctMemberCount(group.branchMembers());
-        return group.getDisplayName() + " (" + count + ")";
+        String amount = "(" + count + ")";
+        return countFirst ? amount + " " + getName() : getName() + " " + amount;
     }
 }

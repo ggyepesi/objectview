@@ -83,7 +83,12 @@ class GroupMembersViewTest {
             assertTrue(outline.selectGroup(shared, false));
             assertEquals("Shared group (1)", outline.getTree().getLastSelectedPathComponent().toString());
             assertTrue(outline.selectGroup(empty, false));
-            assertEquals("Empty group (0)", outline.getTree().getLastSelectedPathComponent().toString());
+            var tree = outline.getTree();
+            var node = tree.getLastSelectedPathComponent();
+            assertEquals("Empty group (0)", node.toString());
+            var row = (JLabel) tree.getCellRenderer().getTreeCellRendererComponent(
+                    tree, node, true, false, true, tree.getLeadSelectionRow(), false);
+            assertEquals("Empty group (0)", row.getText());
         });
     }
 

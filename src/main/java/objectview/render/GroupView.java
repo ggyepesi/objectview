@@ -4,6 +4,7 @@ import objectview.Viewable;
 import objectview.group.ViewableGroup;
 import objectview.group.ViewableGroupFields;
 import objectview.field.FieldSchema;
+import objectview.search.CoordinatedSearchSection;
 import objectview.search.SearchPanel;
 import objectview.search.SearchTabMarker;
 import objectview.view.SearchableView;
@@ -22,7 +23,7 @@ import java.util.prefs.Preferences;
 /**
  * Standalone browser composed from the shared {@link GroupTreeView} outline.
  */
-public class GroupView extends JPanel {
+public class GroupView extends JPanel implements CoordinatedSearchSection {
     private final GroupMembersView groupMembersView;
     private final GroupTreeView treeView;
     private final GroupList members;
@@ -154,7 +155,7 @@ public class GroupView extends JPanel {
     }
 
     /** Shares the selected group's current instance browser with the surrounding search bar. */
-    public void coordinateSearch(String sectionName, Consumer<SearchPanel> changed) {
+    @Override public void coordinateSearch(String sectionName, Consumer<SearchPanel> changed) {
         searchSectionName = sectionName;
         coordinatedSearch = changed;
         showSelectedGroup();

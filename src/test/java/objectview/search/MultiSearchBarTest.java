@@ -191,6 +191,31 @@ class MultiSearchBarTest {
         assertTrue(second.viewEditor().rootsFoldedChoice());
     }
 
+    @Test void captionsOnlyShowsTheSearchOverrideWithoutResettingTheViewPreference() throws Exception {
+        AtomicReference<MultiSearchBar> shared = new AtomicReference<>();
+        AtomicReference<SearchPanel> section = new AtomicReference<>();
+        EdtTests.onEdt(() -> {
+            var sample = new DynamicGraphRecord();
+            var view = SearchableView.builder(List.of(sample)).sample(sample).collapsible(true).build();
+            section.set(view.search());
+            var bar = new MultiSearchBar(List.of(view.search()), view.cardList().getRenderContext());
+            shared.set(bar);
+            assertTrue(checkbox(bar, "Top-level captions only").isSelected());
+            queryField(bar).setText("accepted office");
+        });
+        EdtTests.awaitOnEdt(() -> section.get().hasSearchHits(), SETTLE, "the search found the card");
+        EdtTests.onEdt(() -> {
+            var bar = shared.get();
+            var captions = checkbox(bar, "Top-level captions only");
+            assertFalse(captions.isSelected());
+            assertFalse(captions.isEnabled());
+            assertTrue(section.get().viewEditor().rootsFoldedChoice());
+            queryField(bar).setText("");
+        });
+        EdtTests.awaitOnEdt(() -> checkbox(shared.get(), "Top-level captions only").isSelected(),
+                SETTLE, "clearing the search restored the captions-only preference");
+    }
+
     @Test void sortAllTabsRunsEveryTabsOwnSortAction() throws Exception {
         RecordingSearchPanel first = new RecordingSearchPanel(new DynamicGraphRecord());
         RecordingSearchPanel second = new RecordingSearchPanel(new DynamicGraphRecord());

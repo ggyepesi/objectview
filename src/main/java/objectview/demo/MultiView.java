@@ -1,8 +1,8 @@
 package objectview.demo;
 
 import objectview.Viewable;
-import objectview.render.GroupView;
 import objectview.render.RenderContext;
+import objectview.search.CoordinatedSearchSection;
 import objectview.search.MultiSearchBar;
 import objectview.search.SearchPanel;
 import objectview.search.SearchTabMarker;
@@ -472,7 +472,9 @@ public class MultiView extends JPanel {
             body.setBorder(BorderFactory.createTitledBorder(s.title()));
             JComponent content = s.customBody().get();
             body.add(content, BorderLayout.CENTER);
-            if (content instanceof GroupView group) group.coordinateSearch(s.title(), searchChanged);
+            if (content instanceof CoordinatedSearchSection searchable) {
+                searchable.coordinateSearch(s.title(), searchChanged);
+            }
             return body;
         }
         SearchableView view = SearchableView.builder(s.objects())

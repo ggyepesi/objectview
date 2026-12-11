@@ -37,7 +37,7 @@ public class MultiSearchBar extends JPanel {
             new JCheckBox("Top-level captions only");
     private final javax.swing.Timer debounce;
     private final JTabbedPane hitNavigationTabs = new JTabbedPane();
-    private final List<Runnable> unbindHitMarkers = new ArrayList<>();
+    private final List<Runnable> unbindSearchListeners = new ArrayList<>();
     private Consumer<SearchPanel> navigatorSelection = ignored -> { };
     private boolean rebuildingNavigators;
     private boolean synchronizingAllTabControls;
@@ -150,8 +150,8 @@ public class MultiSearchBar extends JPanel {
         List<SearchPanel> next = visible == null ? List.of() : List.copyOf(visible);
         if (!engines.equals(next) && configDialog != null) configDialog.dispose();
         SearchPanel selected = selectedNavigator();
-        unbindHitMarkers.forEach(Runnable::run);
-        unbindHitMarkers.clear();
+        unbindSearchListeners.forEach(Runnable::run);
+        unbindSearchListeners.clear();
         if (!moving) {
             for (SearchPanel engine : engines) {
                 if (!next.contains(engine)) engine.runCoordinatedSearch("");
@@ -169,7 +169,8 @@ public class MultiSearchBar extends JPanel {
                 engine.setNavigationVisibilityOwnedByContainer(true);
                 engine.setFieldHighlight(fieldHighlight.isSelected());
                 hitNavigationTabs.addTab(engine.sectionTypeName(), engine);
-                unbindHitMarkers.add(SearchTabMarker.follow(hitNavigationTabs, engine, engine));
+                unbindSearchListeners.add(SearchTabMarker.follow(hitNavigationTabs, engine, engine,
+                        this::synchronizeCaptionControl));
             }
             if (selected != null && next.contains(selected)) selectNavigator(selected);
         } finally {
@@ -195,15 +196,25 @@ public class MultiSearchBar extends JPanel {
                 showEmpty = first.viewEditor().emptyFieldsVisibleChoice();
             }
             if (showEmpty == null && viewContext != null) showEmpty = ViewConfig.SHOW_EMPTY_FIELDS_BY_DEFAULT;
-            Boolean captionsOnly = viewContext != null ? Boolean.valueOf(viewContext.rootsStartFolded())
-                    : first == null ? null : first.viewEditor().rootsFoldedChoice();
             showEmptyInAllTabs.setEnabled(showEmpty != null);
-            captionsOnlyInAllTabs.setEnabled(captionsOnly != null);
             if (showEmpty != null) showEmptyInAllTabs.setSelected(showEmpty);
-            if (captionsOnly != null) captionsOnlyInAllTabs.setSelected(captionsOnly);
+            synchronizeCaptionControl();
         } finally {
             synchronizingAllTabControls = false;
         }
+    }
+
+    private void synchronizeCaptionControl() {
+        SearchPanel first = engines.isEmpty() ? null : engines.get(0);
+        Boolean captionsOnly = viewContext != null ? Boolean.valueOf(viewContext.rootsStartFolded())
+                : first == null ? null : first.viewEditor().rootsFoldedChoice();
+        boolean showingMatches = Boolean.TRUE.equals(captionsOnly)
+                && engines.stream().anyMatch(SearchPanel::searchOpensFoldedCards);
+        captionsOnlyInAllTabs.setEnabled(captionsOnly != null && !showingMatches);
+        captionsOnlyInAllTabs.setSelected(Boolean.TRUE.equals(captionsOnly) && !showingMatches);
+        captionsOnlyInAllTabs.setToolTipText(showingMatches
+                ? "Search opens matching cards. Clear the search to use the captions-only control."
+                : "Start top-level cards as captions only.");
     }
 
     private void applyCaptionsChoice(boolean selected) {
@@ -213,6 +224,7 @@ public class MultiSearchBar extends JPanel {
             engine.viewEditor().rootsFoldedChoice(selected);
             engine.applyView();
         }
+        synchronizeCaptionControl();
     }
 
     private void sortAllTabs() {

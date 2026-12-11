@@ -16,6 +16,7 @@ import objectview.viewconfig.ViewConfig;
 import objectview.viewconfig.ViewConfigEditor;
 import objectview.virtual.ConfigurableVirtualizedContainer;
 import objectview.virtual.SearchNavigableContainer;
+import objectview.virtual.VirtualizedCardList;
 import objectview.virtual.VirtualizedContainer;
 
 import javax.swing.*;
@@ -1204,6 +1205,11 @@ public class SearchPanel extends JPanel
     private boolean hasSearchHits;
 
     public boolean hasSearchHits() { return hasSearchHits; }
+
+    boolean searchOpensFoldedCards() {
+        return hasSearchHits && Boolean.TRUE.equals(appliedRootsFolded)
+                && virtualList instanceof VirtualizedCardList;
+    }
 
     private void hasSearchHits(boolean found) {
         boolean previous = hasSearchHits;

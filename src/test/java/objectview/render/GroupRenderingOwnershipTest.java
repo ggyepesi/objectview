@@ -41,11 +41,20 @@ class GroupRenderingOwnershipTest {
             }
         }
 
+        // GroupMembersView composes the outline with member content; GroupTreeView.navigation
+        // is the same outline for a host that owns the detail (workbench action trees).
         assertEquals(Map.of(
-                        "objectview/render/GroupMembersView.java", 1),
+                        "objectview/render/GroupMembersView.java", 1,
+                        "objectview/render/GroupTreeView.java", 1),
                 constructors,
-                "GroupMembersView owns the one production group tree; callers must "
-                        + "supply member rendering and actions to it");
+                "GroupMembersView and GroupTreeView.navigation own the production group tree; "
+                        + "callers must supply member rendering and actions to them");
+        String tree = Files.readString(sources.resolve("objectview/render/GroupTreeView.java"));
+        int factory = tree.indexOf("public static GroupTreeView navigation(");
+        int constructed = tree.indexOf("new GroupTreeView(");
+        assertEquals(true, factory >= 0 && constructed > factory
+                        && constructed < tree.indexOf('}', factory),
+                "GroupTreeView constructs itself only in its navigation factory");
     }
 
     private static int occurrences(String text, String part) {

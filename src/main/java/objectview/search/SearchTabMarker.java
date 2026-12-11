@@ -34,7 +34,14 @@ public final class SearchTabMarker {
     /** Bind a tab to one search engine, including asynchronous index publication.
      * The returned action unbinds a tab whose owner removes or replaces it. */
     public static Runnable follow(JTabbedPane tabs, Component page, SearchPanel search) {
-        PropertyChangeListener listener = event -> mark(tabs, page, search.hasSearchHits());
+        return follow(tabs, page, search, () -> { });
+    }
+
+    static Runnable follow(JTabbedPane tabs, Component page, SearchPanel search, Runnable updateControls) {
+        PropertyChangeListener listener = event -> {
+            mark(tabs, page, search.hasSearchHits());
+            updateControls.run();
+        };
         search.addPropertyChangeListener(SearchPanel.HAS_SEARCH_HITS, listener);
         mark(tabs, page, search.hasSearchHits());
         return () -> search.removePropertyChangeListener(SearchPanel.HAS_SEARCH_HITS, listener);

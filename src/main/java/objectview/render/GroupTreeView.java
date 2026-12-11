@@ -59,6 +59,8 @@ import java.util.prefs.Preferences;
 public class GroupTreeView extends JPanel {
     private final ViewableGroup<?> rootGroup;
     private final boolean forest;
+    private final Predicate<ViewableGroup<?>> showCounts;
+    private final boolean navigation;
     private final RenderContext renderContext;
     private final Runnable detachEmptyFieldsListener;
     private final JTree tree;
@@ -102,8 +104,21 @@ public class GroupTreeView extends JPanel {
     }
 
     GroupTreeView(ViewableGroup<?> rootGroup, RenderContext renderContext, boolean forest) {
+        this(rootGroup, renderContext, forest, false, ignored -> true);
+    }
+
+    /** The same group outline, with selection and detail controls owned by its host. */
+    public static GroupTreeView navigation(ViewableGroup<?> rootGroup,
+            Predicate<ViewableGroup<?>> showCounts) {
+        return new GroupTreeView(rootGroup, new RenderContext(), true, true, showCounts);
+    }
+
+    private GroupTreeView(ViewableGroup<?> rootGroup, RenderContext renderContext, boolean forest,
+            boolean navigation, Predicate<ViewableGroup<?>> showCounts) {
         this.rootGroup = java.util.Objects.requireNonNull(rootGroup, "rootGroup");
         this.forest = forest;
+        this.navigation = navigation;
+        this.showCounts = showCounts;
         this.renderContext = java.util.Objects.requireNonNull(
                 renderContext, "renderContext");
         setLayout(new BorderLayout(4, 4));
@@ -192,9 +207,13 @@ public class GroupTreeView extends JPanel {
         JPanel header = new JPanel(new BorderLayout());
         header.add(ScrollPaneUtils.horizontalOnly(searchRow), BorderLayout.CENTER);
         header.add(status, BorderLayout.SOUTH);
-        add(header, BorderLayout.NORTH);
-        add(outlineAndDetails, BorderLayout.CENTER);
-        add(controls, BorderLayout.SOUTH);
+        if (navigation) {
+            add(treeScrollPane, BorderLayout.CENTER);
+        } else {
+            add(header, BorderLayout.NORTH);
+            add(outlineAndDetails, BorderLayout.CENTER);
+            add(controls, BorderLayout.SOUTH);
+        }
     }
 
     private DefaultMutableTreeNode buildNode(
@@ -202,7 +221,7 @@ public class GroupTreeView extends JPanel {
         Set<ViewableGroup<?>> placed = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<ViewableGroup<?>> path = Collections.newSetFromMap(new IdentityHashMap<>());
         if (forest) {
-            var container = new OutlineNode(group);
+            var container = outlineNode(group);
             var roots = new ArrayList<>(group.getChildren());
             order(roots, sortByName);
             for (var root : roots) container.add(buildSemanticNode(root, Map.of(), placed, path, sortByName));
@@ -216,7 +235,7 @@ public class GroupTreeView extends JPanel {
      * membership. Leaf groups are the semantic buckets; structural nodes with their own
      * authored children stay where their producer put them.
      */
-    private static void addChildForest(
+    private void addChildForest(
             DefaultMutableTreeNode parentNode,
             Collection<? extends ViewableGroup<?>> source,
             Set<ViewableGroup<?>> placed,
@@ -242,13 +261,13 @@ public class GroupTreeView extends JPanel {
         }
     }
 
-    private static DefaultMutableTreeNode buildSemanticNode(
+    private DefaultMutableTreeNode buildSemanticNode(
             ViewableGroup<?> group,
             Map<ViewableGroup<?>, List<ViewableGroup<?>>> semanticChildren,
             Set<ViewableGroup<?>> placed,
             Set<ViewableGroup<?>> path,
             boolean sortByName) {
-        var node = new OutlineNode(group);
+        var node = outlineNode(group);
         if (!path.add(group)) return node;
         // Inferred children are specific to this sibling set. Keep their tree
         // entries available for navigation even at a repeated placement.
@@ -264,7 +283,7 @@ public class GroupTreeView extends JPanel {
         return node;
     }
 
-    private static void populateChildren(OutlineNode node, ViewableGroup<?> group,
+    private void populateChildren(OutlineNode node, ViewableGroup<?> group,
             Map<ViewableGroup<?>, List<ViewableGroup<?>>> semanticChildren,
             Set<ViewableGroup<?>> placed, Set<ViewableGroup<?>> path, boolean sortByName) {
         addChildForest(node, group.getChildren(), placed, path, sortByName);
@@ -276,11 +295,15 @@ public class GroupTreeView extends JPanel {
         }
     }
 
+    private OutlineNode outlineNode(ViewableGroup<?> group) {
+        return new OutlineNode(new GroupNode(group, showCounts.test(group), navigation));
+    }
+
     private static final class OutlineNode extends DefaultMutableTreeNode {
         private Runnable pendingChildren;
 
-        private OutlineNode(ViewableGroup<?> group) {
-            super(new GroupNode(group));
+        private OutlineNode(GroupNode group) {
+            super(group);
         }
 
         @Override public boolean isLeaf() {
@@ -310,6 +333,21 @@ public class GroupTreeView extends JPanel {
         groups.sort(Comparator.comparing(
                 child -> String.valueOf(child.getDisplayName()),
                 String.CASE_INSENSITIVE_ORDER));
+    }
+
+    /** Reprojects a changed group hierarchy, preserving the visible branches and selection. */
+    public void refreshGroups() {
+        ViewableGroup<?> selected = selectedGroup();
+        var expanded = tree.getExpandedDescendants(new TreePath(tree.getModel().getRoot()));
+        List<ViewableGroup<?>> open = expanded == null ? List.of() : Collections.list(expanded).stream()
+                .<ViewableGroup<?>>map(path -> getViewableGroup(
+                        (DefaultMutableTreeNode) path.getLastPathComponent())).toList();
+        fullRoot = buildNode(rootGroup, sortByName.isSelected());
+        ((DefaultTreeModel) tree.getModel()).setRoot(fullRoot);
+        tree.expandPath(new TreePath(fullRoot));
+        open.forEach(group -> setGroupExpanded(group, true));
+        if (selected != null) selectGroup(selected, false);
+        updateGroupSearch();
     }
 
     private void rebuildTree() {
