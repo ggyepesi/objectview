@@ -137,13 +137,14 @@ public final class RenderExecutor {
             return field == null ? null : field.field().targetType();
         }
 
-        /** The text a terminal entity member displays, with optional links beside its label. */
+        /** The leaf's display text, with optional links beside its value. */
         public Object displayValue(Viewable owner) {
-            if (kind != Kind.LEAF || field == null || !field.field().terminalReferenceCollection()
-                    || !(value instanceof Viewable entity)) return value;
+            if (kind != Kind.LEAF || field == null) return value;
             var text = field.field().valueText();
             var linked = text == null ? null : text.apply(owner, value);
-            return linked == null ? entity.getDisplayName() : linked;
+            if (linked != null) return linked;
+            return field.field().terminalReferenceCollection() && value instanceof Viewable entity
+                    ? entity.getDisplayName() : value;
         }
 
         public boolean singleMemberInline() {
