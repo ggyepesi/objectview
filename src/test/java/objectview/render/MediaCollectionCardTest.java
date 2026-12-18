@@ -78,12 +78,12 @@ class MediaCollectionCardTest {
             var thumbnails = descendants(toolbar, JCheckBox.class).stream()
                     .filter(box -> box.getText().equals("Show image thumbnails")).findFirst().orElseThrow();
             var initial = displayedSize(first, firstGallery);
-            assertTrue(initial > 96);
+            assertTrue(initial > 64);
             assertEquals(initial, displayedSize(second, secondGallery));
 
             thumbnails.doClick();
-            assertEquals(96, displayedSize(first, firstGallery));
-            assertEquals(96, displayedSize(second, secondGallery));
+            assertEquals(64, displayedSize(first, firstGallery));
+            assertEquals(64, displayedSize(second, secondGallery));
 
             thumbnails.doClick();
             assertEquals(initial, displayedSize(first, firstGallery));

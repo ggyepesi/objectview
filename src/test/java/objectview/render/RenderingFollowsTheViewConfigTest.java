@@ -20,17 +20,21 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Point;
+import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.RepaintManager;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -89,6 +93,42 @@ class RenderingFollowsTheViewConfigTest {
                 view.renderContext().showSourceFields(true);
                 assertTrue(paints(floating, "one source"));
             } finally {
+                view.dispose();
+            }
+        });
+    }
+
+    @Test void aDetachedCardKeepsItsIdentityAndRepaintsWhenSelectionChanges() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var value = new SourcedValue();
+            var other = new Census();
+            var view = objectview.view.SearchableView.builder(List.of(value, other))
+                    .selectionListener(selected -> {}).build();
+            var context = view.renderContext();
+            var list = view.cardList().getVirtualList();
+            var card = list.buildIfNeeded(value);
+            var repaintManager = RepaintManager.currentManager(card);
+            var detachedCardRepainted = new AtomicBoolean();
+            try {
+                context.select(value);
+                list.openCardWindow(value, card, value.getDisplayName(), (owner, content, title, returned) -> {
+                    new JPanel().add(content);
+                    return new VirtualizedCardList.CardWindow(new JPanel(), returned);
+                });
+                assertSame(card, view.instanceComponent(value));
+                assertTrue(context.isSelected(value));
+                RepaintManager.setCurrentManager(new RepaintManager() {
+                    @Override public void addDirtyRegion(JComponent component, int x, int y, int w, int h) {
+                        if (component == card) detachedCardRepainted.set(true);
+                        super.addDirtyRegion(component, x, y, w, h);
+                    }
+                });
+                context.select(other);
+                assertTrue(detachedCardRepainted.get());
+                assertFalse(context.isSelected(value));
+                assertSame(card, view.instanceComponent(value));
+            } finally {
+                RepaintManager.setCurrentManager(repaintManager);
                 view.dispose();
             }
         });

@@ -350,7 +350,35 @@ public class RenderContext {
         String caption();
     }
 
-    private record TabLocation(JTabbedPane tabs, Component page) { }
+    private record TabLocation(JTabbedPane tabs, Component page) {
+        private static List<TabLocation> enclosingTabs(Component component) {
+            List<TabLocation> locations = new ArrayList<>();
+            for (Component child = component; child.getParent() != null; child = child.getParent()) {
+                if (child.getParent() instanceof JTabbedPane pane && pane.indexOfComponent(child) >= 0) {
+                    locations.add(new TabLocation(pane, child));
+                }
+            }
+            Collections.reverse(locations);
+            return locations;
+        }
+
+        private void reveal() {
+            int index = tabs.indexOfComponent(page);
+            if (index < 0) return;
+            tabs.setSelectedIndex(index);
+            if (tabs.getTabLayoutPolicy() != JTabbedPane.SCROLL_TAB_LAYOUT) return;
+            // Selecting the current tab emits no selection event. Its label may
+            // still be out of view after scrolling the tab strip by hand.
+            Rectangle bounds = tabs.getBoundsAt(index);
+            if (bounds == null) return;
+            for (Component child : tabs.getComponents()) {
+                if (child instanceof JViewport strip && tabs.indexOfComponent(strip) < 0) {
+                    strip.scrollRectToVisible(SwingUtilities.convertRectangle(tabs, bounds, strip));
+                    return;
+                }
+            }
+        }
+    }
 
     private record NavMark(Component origin, JViewport viewport, Point position,
                            List<TabLocation> tabs) implements ReturnPoint {
@@ -358,24 +386,13 @@ public class RenderContext {
             if (origin == null) return null;
             JViewport viewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, origin);
             return new NavMark(origin, viewport, viewport == null ? null : viewport.getViewPosition(),
-                    enclosingTabs(origin));
-        }
-
-        private static List<TabLocation> enclosingTabs(Component component) {
-            List<TabLocation> tabs = new ArrayList<>();
-            for (Component child = component; child.getParent() != null; child = child.getParent()) {
-                if (child.getParent() instanceof JTabbedPane pane && pane.indexOfComponent(child) >= 0) {
-                    tabs.add(new TabLocation(pane, child));
-                }
-            }
-            Collections.reverse(tabs);
-            return tabs;
+                    TabLocation.enclosingTabs(origin));
         }
 
         // Revealing a previously hidden class can regroup the tabs. The source
         // viewport travels with its section, so use its current enclosing tabs.
         private List<TabLocation> returnTabs() {
-            List<TabLocation> current = enclosingTabs(viewport == null ? origin : viewport);
+            List<TabLocation> current = TabLocation.enclosingTabs(viewport == null ? origin : viewport);
             return current.isEmpty() ? tabs.stream()
                     .filter(tab -> tab.tabs().indexOfComponent(tab.page()) >= 0).toList() : current;
         }
@@ -502,7 +519,7 @@ public class RenderContext {
             changed |= setExpanded(nested, true);
         }
         for (Object container : resolved.containers()) {
-            if (Disclosure.singleMemberInline(RenderExecutor.members(container).size())) continue;
+            if (Disclosure.singleMemberInline(container, RenderExecutor.members(container).size())) continue;
             if (!isCollectionExpanded(container, false)) {
                 setCollectionExpanded(container, true);
                 changed = true;
@@ -797,6 +814,9 @@ public class RenderContext {
     }
 
     private void focusRenderedCard(JComponent component, Object target, ReturnPoint mark) {
+        // Resolve the card first, then show its actual containing tabs before
+        // scrolling. A tab change may clear Back, so record the origin last.
+        TabLocation.enclosingTabs(component).forEach(TabLocation::reveal);
         // Remember where we were so the user can come back to this spot.
         JViewport viewport = (JViewport)
                 SwingUtilities.getAncestorOfClass(JViewport.class, component);

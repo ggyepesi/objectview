@@ -147,7 +147,7 @@ public final class RenderExecutor {
         }
 
         public boolean singleMemberInline() {
-            return kind == Kind.COLLECTION && Disclosure.singleMemberInline(size);
+            return kind == Kind.COLLECTION && Disclosure.singleMemberInline(value, size);
         }
     }
 
@@ -242,6 +242,11 @@ public final class RenderExecutor {
     /** The decision for one member of an open collection. */
     public Decision member(ObjectPlan.FieldPlan collection, Object item,
                            RenderSink.Occurrence at, Set<?> ancestors) {
+        return member(collection, item, at, ancestors, false);
+    }
+
+    private Decision member(ObjectPlan.FieldPlan collection, Object item,
+                           RenderSink.Occurrence at, Set<?> ancestors, boolean hasKeyCaption) {
         if (item == null) return skip(at, collection, RenderSink.SkipReason.ABSENT);
         if (collection.field().terminalReferenceCollection()) {
             return decide(collection, Representation.TEXT, item, at, true, ancestors);
@@ -249,11 +254,15 @@ public final class RenderExecutor {
         Representation shape = item instanceof Viewable && collection.field().embedded()
                 ? Representation.OBJECT : ValueShape.of(item);
         if (item instanceof String && collection.field().link()) shape = Representation.LINK;
-        return decide(collection, shape, item, at, true, ancestors);
+        return decide(collection, shape, item, at, true, ancestors, hasKeyCaption);
     }
 
     /** The two cells of a typed map row, from the same ticks as any entry projection. */
-    public record MapRow(FieldRef keyField, Viewable key, Decision details) { }
+    public record MapRow(FieldRef keyField, Viewable key, Decision details) {
+        public boolean foldableDetails() {
+            return key != null && details.kind() == Kind.OBJECT && details.object().hasBody();
+        }
+    }
 
     public List<MapRow> mapRows(Decision collection, Map<?, ?> map, Set<?> ancestors) {
         var rows = new ArrayList<MapRow>();
@@ -265,7 +274,7 @@ public final class RenderExecutor {
             var detailsConfig = child.copy();
             detailsConfig.getFields().remove(entry.keyField().name());
             var detailPlan = new ObjectPlan.FieldPlan(plan.field(), plan.representation(), detailsConfig);
-            var details = member(detailPlan, entry.details(), collection.at().member(index++), ancestors);
+            var details = member(detailPlan, entry.details(), collection.at().member(index++), ancestors, key != null);
             if (key != null || details.object() != null && details.object().hasBody()) {
                 rows.add(new MapRow(entry.keyField(), key, details));
             }
@@ -276,13 +285,19 @@ public final class RenderExecutor {
     private Decision decide(ObjectPlan.FieldPlan field, Representation representation,
                             Object value, RenderSink.Occurrence at, boolean member,
                             Set<?> ancestors) {
+        return decide(field, representation, value, at, member, ancestors, false);
+    }
+
+    private Decision decide(ObjectPlan.FieldPlan field, Representation representation,
+                            Object value, RenderSink.Occurrence at, boolean member,
+                            Set<?> ancestors, boolean hasKeyCaption) {
         value = presentedValue(value, field.child());
         if (representation == Representation.VALUE) representation = ValueShape.of(value);
         switch (representation) {
             case COLLECTION -> {
                 int size = ValueShape.members(value).size();
-                boolean open = Disclosure.singleMemberInline(size)
-                        || size > 0 && disclosure.isExpanded(value, opensWithOwner(field, at.path()));
+                boolean open = Disclosure.singleMemberInline(value, size)
+                        || size > 0 && disclosure.isExpanded(value, opensWithOwner(field, at.path(), value));
                 return new Decision(Kind.COLLECTION, at, field, representation, value,
                         null, open, size, null);
             }
@@ -314,8 +329,8 @@ public final class RenderExecutor {
                 // An object with nothing ticked below its caption is a value: there is
                 // nothing to fold, so it is not a disclosure question.
                 boolean open = !object.hasBody() || disclosure.isExpanded(target,
-                        Disclosure.initiallyOpen(target, member, object.caption() != null)
-                                || !member && opensWithOwner(field, at.path()));
+                        Disclosure.initiallyOpen(target, member, hasKeyCaption || object.caption() != null)
+                                || !member && opensWithOwner(field, at.path(), value));
                 return new Decision(Kind.OBJECT, at, field, representation, value,
                         object, open, 0, null);
             }
@@ -326,8 +341,9 @@ public final class RenderExecutor {
         }
     }
 
-    public boolean opensWithOwner(ObjectPlan.FieldPlan field, FieldPath path) {
-        return field.field().opensWithOwner() || disclosure.opensWithOwner(path);
+    public boolean opensWithOwner(ObjectPlan.FieldPlan field, FieldPath path, Object value) {
+        return disclosure.opensWithOwner(path)
+                || !(value instanceof Map<?, ?>) && field.field().opensWithOwner();
     }
 
     private static Decision skip(RenderSink.Occurrence at, ObjectPlan.FieldPlan field,
@@ -359,8 +375,16 @@ public final class RenderExecutor {
                 openableObject(decision, true, ancestors, out, limit);
             } else if (decision.kind() == Kind.COLLECTION && decision.size() > 0) {
                 if (!decision.singleMemberInline()) out.add(decision.value());
-                boolean hasFieldLabel = decision.singleMemberInline()
-                        && !(decision.value() instanceof Map<?, ?>);
+                if (decision.value() instanceof Map<?, ?> map && !decision.field().field().mapKeyType().isBlank()) {
+                    for (var entry : mapRows(decision, map, ancestors)) {
+                        if (out.size() >= limit) return;
+                        if (entry.details().kind() == Kind.OBJECT) {
+                            openableObject(entry.details(), entry.key() != null, ancestors, out, limit);
+                        }
+                    }
+                    continue;
+                }
+                boolean hasFieldLabel = decision.singleMemberInline();
                 int index = 0;
                 for (Object item : members(decision.value())) {
                     if (out.size() >= limit) return;
@@ -469,10 +493,21 @@ public final class RenderExecutor {
             }
             sink.beginCollection(decision);
             if (decision.open()) {
-                int index = 0;
-                for (Object item : ValueShape.members(decision.value())) {
-                    renderDecision(member(decision.field(), item,
-                            decision.at().member(index++), ancestors), null);
+                if (decision.value() instanceof Map<?, ?> map && !decision.field().field().mapKeyType().isBlank()) {
+                    for (var entry : mapRows(decision, map, ancestors)) {
+                        if (entry.key() != null) {
+                            var key = entry.keyField();
+                            renderDecision(new Decision(Kind.LEAF, entry.details().at().field(key.name(), key.label()),
+                                    null, Representation.TEXT, entry.key().getDisplayName(), null, false, 0, null), null);
+                        }
+                        renderDecision(entry.details(), null);
+                    }
+                } else {
+                    int index = 0;
+                    for (Object item : ValueShape.members(decision.value())) {
+                        renderDecision(member(decision.field(), item,
+                                decision.at().member(index++), ancestors), null);
+                    }
                 }
             } else if (decision.size() > 0) {
                 sink.defer(decision.at(), RenderSink.DeferReason.COLLAPSED);

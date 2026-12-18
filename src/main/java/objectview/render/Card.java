@@ -12,6 +12,7 @@ import objectview.field.FieldPath;
 import objectview.field.FieldRef;
 import objectview.field.FieldSet;
 import objectview.field.FieldProperties;
+import objectview.field.ViewableContractFieldSet;
 import objectview.plan.DecisionRenderer;
 import objectview.plan.ObjectPlan;
 import objectview.plan.PlanResolver;
@@ -1192,15 +1193,19 @@ public class Card extends JPanel implements RenderedInstanceHost {
             return maybeDecoratedReference(chip, target, decorate);
         }
 
+        return expandedReference(chip, maybeDecoratedReference(chip, target, decorate),
+                nestedCard(object, fieldPath, ancestors));
+    }
+
+    private JComponent expandedReference(ReferenceRow chip, JComponent heading, JComponent inline) {
         JPanel wrap = new JPanel(new GridBagLayout());
         wrap.setOpaque(false);
-        wrap.add(maybeDecoratedReference(chip, target, decorate), GridBagUtils.weighted(
+        wrap.add(heading, GridBagUtils.weighted(
                 0, 0, 1.0, 0.0,
                 GridBagConstraints.NORTHWEST,
                 GridBagConstraints.HORIZONTAL,
                 new Insets(0, 0, 0, 0)));
 
-        JComponent inline = nestedCard(object, fieldPath, ancestors);
         if (inline != null) {
             // A nested expansion collapses from its own left edge too. Its body is the
             // one that gets long — an expanded wbgetentities group runs for hundreds of
@@ -1247,7 +1252,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
         path.addAll(ancestors);
         return CollapsibleFieldRenderer.create(
                 label, decision.at().path(), value, value, decision.size(),
-                decision.open(), renderContext.executor().opensWithOwner(decision.field(), decision.at().path()),
+                decision.open(), renderContext.executor().opensWithOwner(decision.field(), decision.at().path(), value),
                 renderContext, () -> collectionBody(decision, path),
                 () -> inlineCollectionMember(decision, label, path),
                 renderContext.collectionPreview(viewable, decision.field(), RenderExecutor.members(value)),
@@ -1258,9 +1263,6 @@ public class Card extends JPanel implements RenderedInstanceHost {
     private JComponent inlineCollectionMember(RenderExecutor.Decision decision, String label,
             Set<Object> ancestors) {
         FieldPath path = decision.at().path();
-        if (decision.value() instanceof Map<?, ?> map) {
-            return paintMap(decision, label, map, ancestors);
-        }
         Object value = RenderExecutor.members(decision.value()).iterator().next();
         var member = renderContext.executor().member(decision.field(), value,
                 decision.at().member(0), ancestors);
@@ -1274,7 +1276,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
         FieldPath fieldPath = decision.at().path();
         Object value = decision.value();
         if (value instanceof Map<?, ?> map) {
-            return paintMap(decision, "", map, ancestors);
+            return paintMap(decision, map, ancestors);
         }
         Collection<?> items = RenderExecutor.members(value);
         JComponent plain = ValueRenderer.plainCollection("", fieldPath, items);
@@ -1290,15 +1292,14 @@ public class Card extends JPanel implements RenderedInstanceHost {
         return paint(member, "", ancestors);
     }
 
-    private JComponent paintMap(RenderExecutor.Decision decision, String label, Map<?, ?> map,
+    private JComponent paintMap(RenderExecutor.Decision decision, Map<?, ?> map,
                                 Set<Object> ancestors) {
         FieldPath path = decision.at().path();
         if (decision.field().field().mapKeyType().isBlank()) {
-            JComponent plain = ValueRenderer.plainMap(label, path, map);
+            JComponent plain = ValueRenderer.plainMap("", path, map);
             if (plain != null) return plain;
         }
-        JComponent body = mapBody(decision, map, ancestors);
-        return label == null || label.isBlank() ? body : wrapObjectField(label, path, body);
+        return mapBody(decision, map, ancestors);
     }
 
     private JComponent mapBody(RenderExecutor.Decision decision, Map<?, ?> map,
@@ -1309,11 +1310,23 @@ public class Card extends JPanel implements RenderedInstanceHost {
         String keyType = decision.field().field().mapKeyType();
         if (!keyType.isBlank()) {
             for (var entry : renderContext.executor().mapRows(decision, RenderSnapshot.map(map), ancestors)) {
-                if (entry.key() == null && entry.details().object() == null) continue;
-                var key = entry.key() == null ? null : mapKey(
-                        decision.at().path().append(entry.keyField().name()), entry.key(), keyType);
-                var value = paint(entry.details(), "", ancestors);
-                if (key != null || value != null) addMapRow(panel, row++, key, value);
+                var details = entry.details();
+                var keyPath = decision.at().path().append(entry.keyField().name());
+                if (entry.foldableDetails() && !renderContext.referenceUnavailable(entry.key())) {
+                    var target = entry.key();
+                    var chip = new ReferenceRow("", keyPath, target, renderContext, details.object().config(),
+                            objectPathTitle(target), details.open(), true, true, ReferenceRow.referenceLabel(target),
+                            ViewableContractFieldSet.displayKey(FieldSet.of(target)))
+                            .targetType(keyType).disclosing(details.object().target());
+                    var value = details.open()
+                            ? expandedReference(chip, chip, nestedCard(details.object(), details.at().path(), ancestors))
+                            : chip;
+                    addMapRow(panel, row++, null, value);
+                } else {
+                    var key = entry.key() == null ? null : mapKey(keyPath, entry.key(), keyType);
+                    var value = paint(details, entry.foldableDetails() ? "Details" : "", ancestors);
+                    if (key != null || value != null) addMapRow(panel, row++, key, value);
+                }
             }
         } else {
             for (var entry : RenderSnapshot.map(map).entrySet()) {
@@ -2003,6 +2016,6 @@ public class Card extends JPanel implements RenderedInstanceHost {
     /** The DISPLAY field the title paints, for search and highlighting. */
     private String captionKey() {
         String field = level().captionField();
-        return field == null ? objectview.field.ViewableContractFieldSet.DISPLAY_KEY : field;
+        return field == null ? ViewableContractFieldSet.DISPLAY_KEY : field;
     }
 }

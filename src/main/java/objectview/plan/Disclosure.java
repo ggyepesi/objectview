@@ -1,5 +1,9 @@
 package objectview.plan;
 
+import objectview.field.FieldPath;
+
+import java.util.Map;
+
 /**
  * Whether an object or collection occurrence is open. The reader's toggles are kept by
  * the implementation; the initial state is {@link #initiallyOpen}, the one policy.
@@ -27,13 +31,15 @@ public interface Disclosure {
         return member && !captioned;
     }
 
-    /** One collection member needs no collection-level disclosure. */
-    static boolean singleMemberInline(int size) { return size == 1; }
+    /** A single collection member is shown directly; maps always have a field header. */
+    static boolean singleMemberInline(Object value, int size) {
+        return size == 1 && !(value instanceof Map<?, ?>);
+    }
 
     /** A view's own setting (#398): an occurrence at {@code path} opens together with
      *  its owner — e.g. the query log opens a run's step list with the run. An input to
      *  {@link #initiallyOpen}, never an exception inside it. */
-    default boolean opensWithOwner(objectview.field.FieldPath path) {
+    default boolean opensWithOwner(FieldPath path) {
         return false;
     }
 

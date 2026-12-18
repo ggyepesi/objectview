@@ -95,7 +95,7 @@ public final class CollapsibleFieldRenderer {
     static void refreshInlinePresentation(Component component, Set<?> changed) {
         if (!(component instanceof CollapsibleFieldPanel panel)) return;
         int count = panel.currentCount();
-        boolean inline = Disclosure.singleMemberInline(count);
+        boolean inline = Disclosure.singleMemberInline(panel.representedValue, count);
         if (inline != panel.inline || inline && panel.singleMemberChanged(changed)) {
             panel.refreshRenderedContent();
         }
@@ -159,7 +159,7 @@ public final class CollapsibleFieldRenderer {
         private void rebuild(boolean expanded) {
             removeAll();
             int displayedCount = currentCount();
-            inline = Disclosure.singleMemberInline(displayedCount);
+            inline = Disclosure.singleMemberInline(representedValue, displayedCount);
             renderedMember = inline ? onlyMember() : null;
             if (inline) {
                 this.expanded = false;

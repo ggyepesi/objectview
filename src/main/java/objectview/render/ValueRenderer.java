@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
  * never painted here; they reach a card as the executor's decisions.
  */
 public final class ValueRenderer {
-    private static final int THUMBNAIL_CAP = 96;
+    private static final int THUMBNAIL_CAP = 64;
 
     private ValueRenderer() {
     }

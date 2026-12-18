@@ -7,6 +7,8 @@ import java.awt.Point;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.plaf.basic.BasicTabbedPaneUI;
+
 import javax.swing.*;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -44,6 +46,57 @@ class RenderContextIdentityNavigationTest {
         assertSame(person, resolved.get(),
                 "the resolver receives the actual top-level instance, not the shell");
         assertEquals(1, revealed.get());
+    }
+
+    @Test void aLinkRevealsEveryTabContainingItsTarget() {
+        EdtTests.onEdt(() -> {
+            var target = new Item("Settlement", "Q19689", "Tirana");
+            var context = new RenderContext();
+            var projects = new JTabbedPane();
+            var origin = new JPanel();
+            var countryPanels = new JTabbedPane();
+            var card = new JPanel();
+            projects.addTab("Languages", origin);
+            projects.addTab("Countries", countryPanels);
+            countryPanels.addTab("Country", new JPanel());
+            countryPanels.addTab("Settlement", card);
+            context.registerTopLevel(target, card);
+
+            assertTrue(context.focusTopLevel(target, origin));
+
+            assertSame(countryPanels, projects.getSelectedComponent());
+            assertSame(card, countryPanels.getSelectedComponent());
+            assertEquals("Languages", projects.getTitleAt(0));
+            assertEquals("Country", countryPanels.getTitleAt(0));
+            assertTrue(context.back());
+            assertSame(origin, projects.getSelectedComponent());
+        });
+    }
+
+    @Test void followingAReferenceScrollsAnAlreadySelectedTabBackIntoView() {
+        EdtTests.onEdt(() -> {
+            var target = new Item("Settlement", "Q19689", "Tirana");
+            var context = new RenderContext();
+            var tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
+            tabs.setUI(new BasicTabbedPaneUI());
+            var card = new JPanel();
+            tabs.addTab("Settlement", card);
+            for (int i = 1; i < 10; i++) tabs.addTab("Other panel " + i, new JPanel());
+            context.registerTopLevel(target, card);
+            tabs.setSize(300, 240);
+            tabs.doLayout();
+            var strip = java.util.Arrays.stream(tabs.getComponents())
+                    .filter(JViewport.class::isInstance).map(JViewport.class::cast).findFirst().orElseThrow();
+            strip.setViewPosition(new Point(strip.getExtentSize().width, 0));
+            assertFalse(tabs.getBoundsAt(0).intersects(strip.getBounds()));
+            assertSame(card, tabs.getSelectedComponent());
+
+            assertTrue(context.focusTopLevel(target));
+
+            assertTrue(strip.getBounds().contains(tabs.getBoundsAt(0)));
+            assertSame(card, tabs.getSelectedComponent());
+            assertEquals("Settlement", tabs.getTitleAt(0));
+        });
     }
 
     @Test void backRestoresTheOpenReaderAndFallsBackToTheStoryWhenItWasClosed() {

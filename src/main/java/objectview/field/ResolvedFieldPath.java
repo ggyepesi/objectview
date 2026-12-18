@@ -131,8 +131,13 @@ public final class ResolvedFieldPath {
 
         String segment = path.segments().get(index);
         if (current instanceof Viewable viewable) {
-            if (current != root && rememberIdentity(nestedViewables, viewable)) {
-                nestedViewables.add(viewable);
+            // Typed entries are projections recreated on each read. Their disclosure
+            // belongs to the underlying details, and a key-only hit never opens them.
+            Viewable expandable = viewable instanceof TypedMapEntries.Entry entry
+                    ? TypedMapEntries.KEY.equals(segment) ? null : entry.details()
+                    : viewable;
+            if (current != root && expandable != null && rememberIdentity(nestedViewables, expandable)) {
+                nestedViewables.add(expandable);
             }
             FieldSchema schema = index == 0 && current == root && rootSchema != null
                     ? rootSchema : schemaResolver.apply(viewable);

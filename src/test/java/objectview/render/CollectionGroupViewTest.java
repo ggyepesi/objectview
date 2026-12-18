@@ -23,6 +23,7 @@ import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Point;
 import java.awt.event.MouseEvent;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -149,10 +150,29 @@ class CollectionGroupViewTest {
 
             values.keySet().retainAll(Set.of(nuristani));
             card.refresh();
-            var inline = field(card, "languages");
-            assertFalse(java.util.Arrays.stream(inline.getComponents()).anyMatch(CollectionHeader.class::isInstance));
-            assertTrue(windowButton(inline).isVisible());
-            assertEquals("Open languages in window", windowButton(inline).getToolTipText());
+            var single = field(card, "languages");
+            var header = (CollectionHeader) find(single, CollectionHeader.class::isInstance);
+            assertNotNull(header);
+            assertFalse(header.isExpanded());
+            assertNull(find(single, ReferenceRow.class::isInstance));
+            assertTrue(windowButton(single).isVisible());
+            assertEquals("Open languages in window", windowButton(single).getToolTipText());
+
+            header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_CLICKED, 1, 0,
+                    5, 5, 1, false, MouseEvent.BUTTON1));
+            var key = (ReferenceRow) find(field(card, "languages"), ReferenceRow.class::isInstance);
+            assertNotNull(key);
+            assertTrue(key.matchesRenderedText(List.of("Nuristani"), true));
+            assertFalse(hasText(card, "Regional language"));
+
+            key.valueClickedAt(new Point(2, 8));
+            assertTrue(context.isExpanded(regional));
+            assertFalse(context.isExpanded(nuristani));
+            assertTrue(hasText(card, "Regional language"));
+
+            var expandedKey = (ReferenceRow) find(field(card, "languages"), ReferenceRow.class::isInstance);
+            expandedKey.valueClickedAt(new Point(2, 8));
+            assertFalse(hasText(card, "Regional language"));
         });
     }
 

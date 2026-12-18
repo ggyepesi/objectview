@@ -48,6 +48,7 @@ public class ReferenceRow extends TextRow {
     private static final Color TRI_COLOR = new Color(120, 120, 120);
 
     private final Viewable target;
+    private Viewable disclosureTarget;
     private final RenderContext renderContext;
     private final ViewConfig openConfig;
     private final String openTitle;
@@ -151,6 +152,7 @@ public class ReferenceRow extends TextRow {
         Card.RenderStats.referenceRows++;
 
         this.target = target;
+        this.disclosureTarget = target;
         this.renderContext = renderContext;
         this.openConfig = openConfig;
         this.openTitle = openTitle;
@@ -177,6 +179,12 @@ public class ReferenceRow extends TextRow {
         // display label is a value of that field, not an invented child segment.
         putClientProperty(FieldProperties.FIELD_PATH_PROPERTY,
                 fieldPath == null ? FieldPath.ROOT : fieldPath);
+    }
+
+    /** A map key navigates to its own card and discloses the entry's details. */
+    ReferenceRow disclosing(Viewable details) {
+        disclosureTarget = details;
+        return this;
     }
 
     @Override
@@ -287,7 +295,7 @@ public class ReferenceRow extends TextRow {
         // Only an occurrence that opens in place has anything below it here; a link
         // to another card opens that card instead.
         if (expandable || !navigate) {
-            DisclosureCommands.addTo(menu, this, renderContext, target, openConfig,
+            DisclosureCommands.addTo(menu, this, renderContext, disclosureTarget, openConfig,
                     this::refreshRootCard);
         }
     }
@@ -295,21 +303,21 @@ public class ReferenceRow extends TextRow {
     /** Collapses this reference. The expanded body's own collapse strip runs this, so
      *  the strip and the triangle are two ways to the same action, not two of it. */
     void collapse() {
-        if (renderContext == null || target == null) {
+        if (renderContext == null || disclosureTarget == null) {
             return;
         }
-        renderContext.setExpanded(target, false);
+        renderContext.setExpanded(disclosureTarget, false);
         refreshRootCard();
     }
 
     private void toggleExpansion() {
-        if (renderContext == null || target == null) {
+        if (renderContext == null || disclosureTarget == null) {
             return;
         }
         // Flip from this chip's own effective state, so a reference that renders
         // expanded-by-default (its map entry may be absent) still collapses on the
         // first click rather than needing two.
-        renderContext.setExpanded(target, !expanded);
+        renderContext.setExpanded(disclosureTarget, !expanded);
         refreshRootCard();
     }
 

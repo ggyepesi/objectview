@@ -135,8 +135,10 @@ public final class SearchableView extends JPanel {
     public SearchPanel search() { return search; }
 
     public JComponent instanceComponent(Viewable value) {
-        if (cardList != null && cardList.getVirtualList() != null) {
-            return cardList.getVirtualList().buildIfNeeded(value);
+        var list = cardList == null ? null : cardList.getVirtualList();
+        if (list != null) {
+            var detached = list.detachedCard(value);
+            return detached == null ? list.buildIfNeeded(value) : detached;
         }
         return table == null ? null : table.row(value);
     }
