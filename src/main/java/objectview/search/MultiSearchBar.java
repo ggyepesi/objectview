@@ -86,7 +86,7 @@ public class MultiSearchBar extends JPanel {
                                                   SearchPanel::sortEditor, SearchPanel::applySort,
                                                   true));
         viewCfg.addActionListener(e -> openConfig("View Configuration",
-                                                  SearchPanel::viewEditor, SearchPanel::applyView,
+                                                  SearchPanel::viewConfiguration, SearchPanel::applyView,
                                                   false));
 
         searchToolbar.add(field);

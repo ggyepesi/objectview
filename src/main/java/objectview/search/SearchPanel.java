@@ -1076,22 +1076,22 @@ public class SearchPanel extends JPanel
 
     private void openViewDialog() {
         if (viewDialog == null) {
-            JComponent content = hierarchyEditor(viewEditor);
-            // The rendering-mode control (card / table / …) is a "how to view" choice, so it
-            // sits atop the view-config editor when a searchable view supplies it.
-            if (renderingModeControl != null) {
-                JPanel wrapped = new JPanel(new java.awt.BorderLayout(0, 6));
-                JPanel modeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-                modeRow.add(new JLabel("Rendering:"));
-                modeRow.add(renderingModeControl);
-                wrapped.add(modeRow, java.awt.BorderLayout.NORTH);
-                wrapped.add(content, java.awt.BorderLayout.CENTER);
-                content = wrapped;
-            }
-            viewDialog = createDialog("View Configuration", content, this::applyView);
+            viewDialog = createDialog("View Configuration", viewConfiguration(), this::applyView);
         }
 
         viewDialog.setVisible(true);
+    }
+
+    JComponent viewConfiguration() {
+        JComponent content = hierarchyEditor(viewEditor);
+        if (renderingModeControl == null) return content;
+        JPanel wrapped = new JPanel(new BorderLayout(0, 6));
+        JPanel modeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        modeRow.add(new JLabel("Rendering:"));
+        modeRow.add(renderingModeControl);
+        wrapped.add(modeRow, BorderLayout.NORTH);
+        wrapped.add(content, BorderLayout.CENTER);
+        return wrapped;
     }
 
     private JComponent renderingModeControl;
