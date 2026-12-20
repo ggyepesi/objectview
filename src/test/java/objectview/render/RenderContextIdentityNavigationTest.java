@@ -2,9 +2,11 @@ package objectview.render;
 
 import objectview.EdtTests;
 import objectview.ViewableAdapter;
+import objectview.virtual.VirtualizedCardList;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.plaf.basic.BasicTabbedPaneUI;
@@ -16,6 +18,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -96,6 +101,48 @@ class RenderContextIdentityNavigationTest {
             assertTrue(strip.getBounds().contains(tabs.getBoundsAt(0)));
             assertSame(card, tabs.getSelectedComponent());
             assertEquals("Settlement", tabs.getTitleAt(0));
+        });
+    }
+
+    @Test void aLinkFocusesItsCardEvenWhenRevealingTheTabRecyclesIt() {
+        EdtTests.onEdt(() -> {
+            var items = IntStream.range(0, 100)
+                    .mapToObj(index -> new Item("Country", "Q" + index, "Country " + index)).toList();
+            var target = items.get(80);
+            var list = new VirtualizedCardList(value -> {
+                var row = new JPanel();
+                row.setPreferredSize(new Dimension(240, 40));
+                return row;
+            });
+            var scroll = new JScrollPane();
+            list.install(scroll);
+            list.setItems(List.copyOf(items));
+            var origin = new JPanel();
+            var tabs = new JTabbedPane();
+            tabs.addTab("Region", origin);
+            tabs.addTab("Country", scroll);
+
+            var context = new RenderContext();
+            var originalCard = list.buildIfNeeded(target);
+            context.registerTopLevel(target, originalCard);
+            var originalBorder = originalCard.getBorder();
+            tabs.addChangeListener(ignored -> {
+                if (tabs.getSelectedComponent() == scroll) {
+                    // First layout of this tab materializes its top rows and recycles the
+                    // off-screen card that resolving the reference had just built.
+                    scroll.getViewport().setSize(240, 120);
+                }
+            });
+
+            assertTrue(context.focusTopLevel(target, origin));
+            assertSame(scroll, tabs.getSelectedComponent());
+            assertNull(originalCard.getParent(), "first layout recycled the resolved card");
+            var currentCard = list.builtCard(target);
+            assertNotNull(currentCard, "the jump must bring the target back into the live viewport");
+            assertEquals(currentCard.getY(), scroll.getViewport().getViewPosition().y);
+            assertNotSame(originalBorder, currentCard.getBorder(), "highlight belongs to the current card");
+            assertTrue(context.back());
+            assertSame(origin, tabs.getSelectedComponent());
         });
     }
 

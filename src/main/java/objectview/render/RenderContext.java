@@ -814,20 +814,21 @@ public class RenderContext {
     }
 
     private void focusRenderedCard(JComponent component, Object target, ReturnPoint mark) {
-        // Resolve the card first, then show its actual containing tabs before
-        // scrolling. A tab change may clear Back, so record the origin last.
+        // A newly visible tab can recycle an off-screen card on its first layout.
+        // Remember the list before revealing the tab, then navigate by instance.
+        Container originalParent = component.getParent();
         TabLocation.enclosingTabs(component).forEach(TabLocation::reveal);
-        // Remember where we were so the user can come back to this spot.
-        JViewport viewport = (JViewport)
-                SwingUtilities.getAncestorOfClass(JViewport.class, component);
+        // A tab change may clear Back, so record the origin after revealing it.
         if (mark != null) {
             backStack.push(mark);
             updateBack();
         }
 
         Container parent = component.getParent();
+        JViewport viewport = (JViewport)
+                SwingUtilities.getAncestorOfClass(JViewport.class, component);
 
-        if (parent instanceof VirtualizedCardList vcl
+        if (originalParent instanceof VirtualizedCardList vcl
                 && target instanceof Viewable q) {
             // Variable-height virtualization: the card's absolute offset shifts as
             // scrolling measures its neighbours, so delegate to a stabilizing scroll
