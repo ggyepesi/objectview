@@ -71,6 +71,27 @@ class ViewConfigDesugarTest {
         assertTrue(ViewConfigDesugar.selection(explicit, editor).hasField("code"));
     }
 
+    @Test void anInlineDetailsObjectKeepsItsTypedMapKeysAndDetails() {
+        var grouped = FieldRef.described("places", "Places", FieldRole.NONE, FieldKind.REFERENCE,
+                FieldKind.REFERENCE, "Places", true, false, "Places", false, false,
+                false, true, false, "", false, true);
+        var map = FieldRef.withMapKeyType(FieldRef.described("countries", "Countries", FieldRole.NONE,
+                FieldKind.COLLECTION, FieldKind.REFERENCE, "Map<Country, Details>", true, true, "Details",
+                false, false, false, false, false, "", false, true), "Country");
+        var shape = TypeShape.ofType("Owner", type -> switch (type) {
+            case "Owner" -> () -> List.of(grouped);
+            case "Places" -> () -> List.of(map);
+            case "Details" -> () -> List.of(field("status", FieldRole.NONE, false, false));
+            default -> null;
+        });
+        var config = ViewDefaults.newView(shape);
+        var mapConfig = config.getFieldConfig("places").getFieldConfig("countries");
+        assertEquals(List.of(TypedMapEntries.KEY, "status"), List.copyOf(mapConfig.getFields().keySet()));
+        mapConfig.getFields().remove("status");
+        assertFalse(ViewConfigDesugar.preparedView(config, shape).getFieldConfig("places")
+                .getFieldConfig("countries").hasField("status"));
+    }
+
     /** A quiz key or search selection enters a nested value only when it is ticked,
      *  so its shorthand includes an object with nothing under it. */
     @Test void aFieldSelectionsShorthandTicksNothingBelowTheObjectsItIncludes() {

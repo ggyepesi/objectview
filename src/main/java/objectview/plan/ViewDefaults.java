@@ -39,7 +39,8 @@ public final class ViewDefaults {
             ViewConfig everything = ViewConfig.leaf();
             everything.setAllFields(true);
             everything.setAllMinorFields(true);
-            ViewConfig detail = ViewConfigDesugar.literal(everything, nested, ViewDefaults::display,
+            ViewConfig detail = ViewConfigDesugar.literal(everything, nested,
+                    field.opensWithOwner() && field.mapKeyType().isBlank() ? ViewDefaults::inlineChild : ViewDefaults::display,
                     parent, field, true);
             if (field.opensWithOwner()) {
                 for (FieldRef child : nested.fields()) {
@@ -53,6 +54,12 @@ public final class ViewDefaults {
             return detail;
         }
         return display(field, nested, parent);
+    }
+
+    /** A typed map displayed inside inline details keeps its own map-entry defaults. */
+    private static ViewConfig inlineChild(FieldRef field, TypeShape nested, ConfigChain<ViewConfig> parent) {
+        return field != null && !field.mapKeyType().isBlank() && field.opensWithOwner()
+                ? implicitObject(field, nested, parent) : display(field, nested, parent);
     }
 
     /** The DISPLAY of the object {@code field} leads to: its declared type's DISPLAY,
