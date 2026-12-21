@@ -33,7 +33,7 @@ public class CachedImage {
     private byte[] imageBuf;
     private boolean rasterFallbackLoaded;
     private Image full;
-    private Image thumb;
+    private volatile Image thumb;
 
     private int fullImageWidth = -1;
     private int fullImageHeight = -1;
@@ -91,6 +91,9 @@ public class CachedImage {
 
         return thumb;
     }
+
+    /** A thumbnail already decoded, without starting or waiting on a download. */
+    public Image thumbnailIfLoaded() { return thumb; }
 
     protected void setSvg(boolean svg) {
         this.svg = svg;

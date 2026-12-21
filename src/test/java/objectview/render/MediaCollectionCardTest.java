@@ -7,15 +7,27 @@ import objectview.media.MediaValue;
 import objectview.search.MultiSearchBar;
 import objectview.view.SearchableView;
 import objectview.viewconfig.ViewConfig;
+import objectview.virtual.VirtualizedCardList;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Point;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import javax.imageio.ImageIO;
 import javax.swing.JCheckBox;
+import javax.swing.JScrollPane;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A gallery used to bypass the collection disclosure and eagerly stack every
@@ -91,6 +103,104 @@ class MediaCollectionCardTest {
             first.dispose();
             second.dispose();
         });
+    }
+
+    @Test
+    void switchingThumbnailSizeReusesTheAlreadyLoadedImage(@TempDir Path temp) throws Exception {
+        var image = writeFlag(temp);
+        var gallery = new Gallery(List.of(new TestMedia("Flag", image.toUri().toString())));
+        var original = MediaRenderSupport.imagePane(gallery.images.get(0)).getCachedImage();
+        var pixels = original.getThumbImage();
+        Files.delete(image);
+
+        EdtTests.onEdt(() -> {
+            var context = new RenderContext();
+            var view = SearchableView.builder(List.of(gallery)).renderContext(context).build();
+            try {
+                for (boolean small : List.of(false, true, false)) {
+                    context.showImageThumbnails(small);
+                    var card = (Card) view.cardList().getVirtualList().ensureVisible(gallery);
+                    var pane = descendants(card, ImagePane.class).get(0);
+                    assertSame(original, pane.getCachedImage());
+                    assertSame(pixels, pane.getCachedImage().thumbnailIfLoaded());
+                    assertEquals(120, pane.getImageWidth(), "the pixels must be available before paint");
+                    assertEquals(small ? 64 : 150, pane.getPreferredSize().width);
+                }
+            } finally {
+                view.dispose();
+            }
+        });
+    }
+
+    @Test
+    void twoCardsShareAnImageWhileKeepingTheirOwnCaptions(@TempDir Path temp) throws Exception {
+        var image = writeFlag(temp);
+        var url = image.toUri().toString();
+        var country = new Gallery(List.of(new TestMedia("Country flag", url)));
+        var region = new Gallery(List.of(new TestMedia("Region flag", url)));
+        var original = MediaRenderSupport.imagePane(country.images.get(0)).getCachedImage();
+        var pixels = original.getThumbImage();
+        Files.delete(image);
+
+        EdtTests.onEdt(() -> {
+            var config = ViewConfig.of(Gallery.class);
+            var first = descendants(new Card(country, config, false), ImagePane.class).get(0);
+            var second = descendants(new Card(region, config, false), ImagePane.class).get(0);
+
+            assertNotSame(first, second);
+            assertSame(original, first.getCachedImage());
+            assertSame(original, second.getCachedImage());
+            assertSame(pixels, second.getCachedImage().thumbnailIfLoaded());
+            assertEquals(120, second.getImageWidth());
+            assertEquals("Country flag", first.mediaLabel());
+            assertEquals("Region flag", second.mediaLabel());
+        });
+    }
+
+    @Test
+    void scrollingBackReusesAnImageAfterPassingMoreThanSixtyFourOtherCards(@TempDir Path temp)
+            throws Exception {
+        var image = writeFlag(temp);
+        var first = new Gallery(List.of(new TestMedia("Flag", image.toUri().toString())));
+        var original = MediaRenderSupport.imagePane(first.images.get(0)).getCachedImage();
+        var pixels = original.getThumbImage();
+        Files.delete(image);
+        var galleries = new ArrayList<Gallery>();
+        galleries.add(first);
+        for (int i = 0; i < 80; i++) {
+            var file = temp.resolve("other-" + i + ".png");
+            galleries.add(new Gallery(List.of(new TestMedia("Other flag", file.toUri().toString()))));
+        }
+
+        EdtTests.onEdt(() -> {
+            var config = ViewConfig.of(Gallery.class);
+            var list = new VirtualizedCardList(item -> new Card(item, config, false));
+            var scroll = new JScrollPane();
+            list.install(scroll);
+            var viewport = scroll.getViewport();
+            viewport.setSize(500, 300);
+            list.setItems(new ArrayList<>(galleries));
+            var firstCard = list.builtCard(first);
+
+            for (var gallery : galleries.subList(1, galleries.size())) {
+                list.navigateToTop(gallery);
+            }
+            assertNull(list.builtCard(first), "the list must have discarded the original card");
+            viewport.setViewPosition(new Point());
+
+            var rebuiltCard = list.builtCard(first);
+            assertNotSame(firstCard, rebuiltCard);
+            var rebuilt = descendants(rebuiltCard, ImagePane.class).get(0);
+            assertSame(original, rebuilt.getCachedImage());
+            assertSame(pixels, rebuilt.getCachedImage().thumbnailIfLoaded());
+            assertEquals(120, rebuilt.getImageWidth(), "the pixels must be available before paint");
+        });
+    }
+
+    private static Path writeFlag(Path temp) throws Exception {
+        var image = temp.resolve("flag.png");
+        ImageIO.write(new BufferedImage(120, 60, BufferedImage.TYPE_INT_RGB), "png", image.toFile());
+        return image;
     }
 
     private static int displayedSize(SearchableView view, Gallery gallery) {
