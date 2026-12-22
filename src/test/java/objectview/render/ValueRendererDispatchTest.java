@@ -1,7 +1,10 @@
 package objectview.render;
 
+import objectview.field.FieldKind;
 import objectview.field.FieldPath;
+import objectview.field.FieldRef;
 import objectview.field.FieldProperties;
+import objectview.field.LinkedTextSequence;
 import objectview.media.ImagePane;
 import objectview.media.MediaValueData;
 import objectview.viewconfig.ViewConfig;
@@ -41,6 +44,19 @@ class ValueRendererDispatchTest {
                 "https://example.com/key", "https://example.com/photo.png"));
         assertNotNull(find(map, LinkRow.class), "URL keys are dispatched too");
         assertNotNull(find(map, ImagePane.class), "map values are dispatched");
+    }
+
+    @Test void anExpandedTextListKeepsItsMemberLinks() {
+        var labels = List.of("first", "second");
+        var field = FieldRef.withValueText(FieldRef.of("value", FieldKind.COLLECTION,
+                "List<String>", false, true, false), (owner, value) -> LinkedTextSequence.of(
+                LinkedTextSequence.text((String) value), LinkedTextSequence.text(" · "),
+                LinkedTextSequence.link("Source", "https://example.test/" + value)));
+        var context = new RenderContext();
+        context.setCollectionExpanded(labels, true);
+        var component = Card.renderFieldComponent(new Owner(), field, FieldPath.of("value"), labels,
+                null, null, context, false, true);
+        assertEquals(List.of("https://example.test/first"), find(component, TextRow.class).linkedUrls());
     }
 
     @Test void renderingAnImagePaneUsesALayoutOwnedCopy() throws Exception {
@@ -151,8 +167,8 @@ class ValueRendererDispatchTest {
      *  reach the leaf painter through the same decisions a card makes. */
     private static JComponent render(Object value) {
         boolean many = value instanceof java.util.Collection<?> || value instanceof Map<?, ?>;
-        objectview.field.FieldRef field = objectview.field.FieldRef.of("value",
-                many ? objectview.field.FieldKind.COLLECTION : objectview.field.FieldKind.UNKNOWN,
+        FieldRef field = FieldRef.of("value",
+                many ? FieldKind.COLLECTION : FieldKind.UNKNOWN,
                 null, false, many, false);
         RenderContext context = new RenderContext();
         if (many) context.setCollectionExpanded(value, true);

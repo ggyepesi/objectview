@@ -1279,8 +1279,11 @@ public class Card extends JPanel implements RenderedInstanceHost {
             return paintMap(decision, map, ancestors);
         }
         Collection<?> items = RenderExecutor.members(value);
-        JComponent plain = ValueRenderer.plainCollection("", fieldPath, items);
-        return plain != null ? plain : memberPanel(decision.field(), decision.at(), items, ancestors);
+        if (decision.field().field().valueText() == null) {
+            JComponent plain = ValueRenderer.plainCollection("", fieldPath, items);
+            if (plain != null) return plain;
+        }
+        return memberPanel(decision.field(), decision.at(), items, ancestors);
     }
 
     /** One member, decided by the executor and painted like any field value. */
