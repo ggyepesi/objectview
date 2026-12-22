@@ -1,7 +1,6 @@
 package objectview.field;
 
 import objectview.Viewable;
-import objectview.render.FieldLabels;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,7 +16,7 @@ public final class TypedMapEntries {
     private TypedMapEntries() { }
 
     public static FieldRef key(String keyType) {
-        String label = FieldLabels.humanize(keyType.substring(keyType.lastIndexOf(':') + 1));
+        String label = keyType.substring(keyType.lastIndexOf(':') + 1);
         return FieldRef.described(KEY, label, FieldRole.DISPLAY, FieldKind.REFERENCE,
                 FieldKind.REFERENCE, keyType, true, false, keyType,
                 false, false, false, false, "", false);
