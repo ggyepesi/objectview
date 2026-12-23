@@ -60,6 +60,13 @@ final class LayeredFieldSet implements FieldSet {
                 ? secondary.read(name) : null;
     }
 
+    @Override public Object readStored(String name) {
+        if (primary.has(name)) return primary.readStored(name);
+        FieldRef field = secondary.field(name);
+        return field != null && includeSecondary.test(field)
+                ? secondary.readStored(name) : null;
+    }
+
     @Override public boolean has(String name) {
         if (primary.has(name)) return true;
         FieldRef field = secondary.field(name);

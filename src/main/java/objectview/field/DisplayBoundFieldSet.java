@@ -31,6 +31,11 @@ final class DisplayBoundFieldSet implements FieldSet {
                 ? viewable.getDisplayName() : backing.read(name);
     }
 
+    @Override public Object readStored(String name) {
+        return ViewableContractFieldSet.DISPLAY_KEY.equals(name)
+                ? viewable.getDisplayName() : backing.readStored(name);
+    }
+
     @Override public boolean has(String name) {
         return ViewableContractFieldSet.DISPLAY_KEY.equals(name) || backing.has(name);
     }

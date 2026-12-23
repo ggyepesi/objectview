@@ -56,6 +56,15 @@ public interface FieldSet {
     Object read(String name);
 
     /**
+     * The value the object itself stores for {@code name}, without a value that exists only
+     * for display, such as a runtime fallback or projection. A field with no such display
+     * value answers as {@link #read}.
+     */
+    default Object readStored(String name) {
+        return read(name);
+    }
+
+    /**
      * Whether {@code name} is a field of this backing at all — distinguishes a
      * present-but-null field from an absent one (which {@link #read} cannot), so
      * a caller can fall through to identity/other sources only when truly absent.

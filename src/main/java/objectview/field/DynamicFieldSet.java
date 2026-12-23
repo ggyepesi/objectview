@@ -27,6 +27,11 @@ public final class DynamicFieldSet implements FieldSet {
     }
 
     @Override
+    public Object readStored(String name) {
+        return object.dynamicFieldValues().get(name);
+    }
+
+    @Override
     public boolean has(String name) {
         return object.viewFieldValues().containsKey(name);
     }

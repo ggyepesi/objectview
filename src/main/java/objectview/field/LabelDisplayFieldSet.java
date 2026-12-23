@@ -32,6 +32,11 @@ final class LabelDisplayFieldSet implements FieldSet {
         return value == null && displayField.equals(name) ? viewable.getDisplayName() : value;
     }
 
+    /** The display-name fallback above is shown, not stored. */
+    @Override public Object readStored(String name) {
+        return backing.readStored(name);
+    }
+
     @Override public boolean has(String name) {
         return displayField.equals(name) || backing.has(name);
     }

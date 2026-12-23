@@ -54,6 +54,10 @@ public final class SchemaFieldSet implements FieldSet {
         return backing.read(name);
     }
 
+    @Override public Object readStored(String name) {
+        return backing.readStored(name);
+    }
+
     @Override public boolean has(String name) {
         return schema.field(name) != null || backing.has(name);
     }
