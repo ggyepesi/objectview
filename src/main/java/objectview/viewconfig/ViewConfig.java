@@ -67,6 +67,24 @@ public class ViewConfig {
 
     public List<Tab> fieldTabs() { return fieldTabs; }
 
+    /** Arranges the fields the renderer will actually show. */
+    public List<Tab> visibleFieldTabs(List<String> visibleFields) {
+        if (fieldTabs.isEmpty()) return List.of();
+        var unassigned = new LinkedHashSet<>(visibleFields);
+        var visible = new ArrayList<Tab>();
+        for (var tab : fieldTabs) {
+            var fields = tab.fields().stream().filter(unassigned::remove).toList();
+            if (!fields.isEmpty()) visible.add(new Tab(tab.name(), fields));
+        }
+        if (!unassigned.isEmpty()) {
+            String name = "Other fields";
+            var names = visible.stream().map(Tab::name).toList();
+            while (names.contains(name)) name += "…";
+            visible.add(new Tab(name, List.copyOf(unassigned)));
+        }
+        return List.copyOf(visible);
+    }
+
     /** Tabs arrange selected fields. Unticked fields remain hidden. */
     public ViewConfig fieldTabs(List<Tab> tabs) {
         var names = new HashSet<String>();

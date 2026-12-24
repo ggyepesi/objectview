@@ -978,19 +978,11 @@ public class Card extends JPanel implements RenderedInstanceHost {
         decisions.forEach(decision -> byField.put(decision.field().name(), decision));
         var contents = new ArrayList<List<RenderExecutor.Decision>>();
         var indices = new HashMap<String, Integer>();
-        for (var tab : config.fieldTabs()) {
-            var fields = tab.fields().stream().map(byField::remove).filter(Objects::nonNull).toList();
-            if (fields.isEmpty()) continue;
+        for (var tab : config.visibleFieldTabs(List.copyOf(byField.keySet()))) {
+            var fields = tab.fields().stream().map(byField::get).toList();
             fields.forEach(field -> indices.put(field.field().name(), contents.size()));
             tabs.addTab(tab.name(), fieldTab());
             contents.add(fields);
-        }
-        if (!byField.isEmpty()) {
-            String name = "Other fields";
-            while (tabs.indexOfTab(name) >= 0) name += "…";
-            byField.keySet().forEach(field -> indices.put(field, contents.size()));
-            tabs.addTab(name, fieldTab());
-            contents.add(List.copyOf(byField.values()));
         }
         if (tabs.getTabCount() == 0) return;
         fieldsByTab = tabs;
