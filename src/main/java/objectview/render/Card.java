@@ -1148,8 +1148,8 @@ public class Card extends JPanel implements RenderedInstanceHost {
     private JComponent paintLeaf(RenderExecutor.Decision decision, String label) {
         FieldPath fieldPath = decision.at().path();
         Object value = decision.displayValue(viewable);
-        if (value instanceof ExpandableField expandable) {
-            return paintExpandableField(expandable, decision, label);
+        if (value instanceof HostedFieldPanel panel) {
+            return paintHostedFieldPanel(panel, decision, label);
         }
         if (value instanceof InlineField field) {
             var row = new JPanel(new BorderLayout());
@@ -1175,7 +1175,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
         return ValueRenderer.leaf(label, fieldPath, value, renderContext.showsImageThumbnails());
     }
 
-    private JComponent paintExpandableField(ExpandableField value, RenderExecutor.Decision decision,
+    private JComponent paintHostedFieldPanel(HostedFieldPanel value, RenderExecutor.Decision decision,
             String label) {
         var row = new JPanel(new BorderLayout());
         row.setOpaque(false);
