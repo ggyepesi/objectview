@@ -1685,8 +1685,7 @@ public class SearchPanel extends JPanel
                 || group == null || match == null) return null;
         FieldPath renderedPath = match.renderedPath() == null
                 ? group.fieldPath.path() : match.renderedPath();
-        if (!renderedPath.equals(group.fieldPath.path())
-                && host.revealPath(renderedPath)) {
+        if (host.revealPath(renderedPath)) {
             host.refreshRenderedContent();
         }
         Component scope = component;

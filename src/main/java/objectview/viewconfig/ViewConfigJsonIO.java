@@ -51,6 +51,14 @@ public class ViewConfigJsonIO {
                 ? null : fromJson(loadJson(fileForType(typeName)));
     }
 
+    public static com.fasterxml.jackson.databind.JsonNode toTree(ViewConfig config) {
+        return config == null ? null : MAPPER.valueToTree(toJson(config));
+    }
+
+    public static ViewConfig fromTree(com.fasterxml.jackson.databind.JsonNode tree) {
+        return tree == null || tree.isNull() ? null : fromJson(MAPPER.convertValue(tree, JsonConfig.class));
+    }
+
     /** The {@link ViewConfig} a saved JSON config describes, or null for null. */
     public static ViewConfig fromJson(JsonConfig j) {
         return fromJson(j, new java.util.ArrayDeque<>());
@@ -84,6 +92,7 @@ public class ViewConfigJsonIO {
         cfg.setThumb(j.thumb);
         cfg.setBlurImages(j.blurImages);
         cfg.rootsFolded(j.rootsFolded);
+        cfg.fieldTabs(j.fieldTabs);
         cfg.emptyFieldsVisible(j.emptyFieldsVisible);
         cfg.setFinitePaths(Boolean.TRUE.equals(j.finitePaths));
         if (j.answerType != null) {
@@ -105,7 +114,7 @@ public class ViewConfigJsonIO {
         return cfg;
     }
 
-    private static JsonConfig toJson(ViewConfig cfg) {
+    public static JsonConfig toJson(ViewConfig cfg) {
         return toJson(cfg, new java.util.ArrayList<>(), true);
     }
 
@@ -130,6 +139,7 @@ public class ViewConfigJsonIO {
         j.thumb = cfg.isThumb();
         j.blurImages = cfg.isBlurImages();
         j.rootsFolded = cfg.rootsFolded();
+        j.fieldTabs = cfg.fieldTabs();
         j.emptyFieldsVisible = root ? cfg.emptyFieldsVisible() : null;
         j.finitePaths = cfg.isFinitePaths() ? Boolean.TRUE : null;
         j.answerType = cfg.getAnswerType() == null ? null : cfg.getAnswerType().name();
@@ -165,6 +175,8 @@ public class ViewConfigJsonIO {
         @JsonInclude(JsonInclude.Include.NON_NULL)
         public Boolean finitePaths;
         public String answerType;
+        @JsonInclude(JsonInclude.Include.NON_EMPTY)
+        public java.util.List<ViewConfig.Tab> fieldTabs;
         public Map<String, JsonConfig> fields = new LinkedHashMap<>();
         public Map<String, JsonConfig> rememberedFields = new LinkedHashMap<>();
         /** Set on a field that inherits an ancestor's config: how many levels up. */

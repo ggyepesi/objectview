@@ -15,10 +15,16 @@ import java.util.Map;
  */
 public final class SchemaFieldSet implements FieldSet {
 
+    private final objectview.Viewable owner;
     private final FieldSet backing;
     private final FieldSchema schema;
 
     public SchemaFieldSet(FieldSet backing, FieldSchema schema) {
+        this(null, backing, schema);
+    }
+
+    SchemaFieldSet(objectview.Viewable owner, FieldSet backing, FieldSchema schema) {
+        this.owner = owner;
         this.backing = backing;
         this.schema = schema;
     }
@@ -51,7 +57,7 @@ public final class SchemaFieldSet implements FieldSet {
     }
 
     @Override public Object read(String name) {
-        return backing.read(name);
+        return owner == null ? backing.read(name) : schema.readViewValue(owner, name, backing);
     }
 
     @Override public Object readStored(String name) {

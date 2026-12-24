@@ -20,8 +20,6 @@ import java.util.stream.Collectors;
  * never painted here; they reach a card as the executor's decisions.
  */
 public final class ValueRenderer {
-    private static final int THUMBNAIL_CAP = 64;
-
     private ValueRenderer() {
     }
 
@@ -72,7 +70,7 @@ public final class ValueRenderer {
 
     private static JComponent imageComponent(String fieldName, FieldPath fieldPath, ImagePane imagePane,
             boolean thumbnails) {
-        if (thumbnails) imagePane.setDisplayCap(THUMBNAIL_CAP);
+        if (thumbnails) imagePane.setDisplayCap(ImagePane.THUMBNAIL_DISPLAY_CAP);
         JPanel panel = basePanel(fieldName, fieldPath, imagePane);
         panel.putClientProperty(FieldProperties.CONTENT_SIZED_PROPERTY, Boolean.TRUE);
 

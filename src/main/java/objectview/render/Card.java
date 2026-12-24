@@ -171,6 +171,8 @@ public class Card extends JPanel implements RenderedInstanceHost {
      *  has been materialized. */
     @Override
     public boolean revealPath(FieldPath path) {
+        var index = fieldTabIndices.get(path.first());
+        if (fieldsByTab != null && index != null) fieldsByTab.setSelectedIndex(index);
         return expandCollectionsOnPath(path);
     }
 
@@ -317,6 +319,9 @@ public class Card extends JPanel implements RenderedInstanceHost {
 
     private final FieldPath path;
     private int firstFieldRow = 0;
+    private JTabbedPane fieldsByTab;
+    private Map<String, Integer> fieldTabIndices = Map.of();
+    private String selectedFieldTab;
 
     // When true, this panel skips its own title header because the name is
     // already shown immediately above it (the reference chip that expanded
@@ -958,10 +963,70 @@ public class Card extends JPanel implements RenderedInstanceHost {
      * object's avatar; plain values fold into one drag-selectable text block. Both are
      * layout only: which fields appear was decided by the executor. */
     private void buildFields() {
-        int row = firstFieldRow;
-        List<TextBlock.Row> textRows = new ArrayList<>();
-        List<RenderExecutor.Decision> decisions =
-                renderContext.executor().fields(level(), occurrence(), ancestors);
+        var decisions = renderContext.executor().fields(level(), occurrence(), ancestors).stream()
+                .filter(decision -> decision.kind() != RenderExecutor.Kind.SKIP).toList();
+        fieldsByTab = null;
+        fieldTabIndices = Map.of();
+        if (config.fieldTabs().isEmpty()) {
+            buildRows(this, firstFieldRow, decisions);
+            return;
+        }
+
+        var tabs = new JTabbedPane();
+        tabs.setName("card.fieldTabs");
+        var byField = new LinkedHashMap<String, RenderExecutor.Decision>();
+        decisions.forEach(decision -> byField.put(decision.field().name(), decision));
+        var contents = new ArrayList<List<RenderExecutor.Decision>>();
+        var indices = new HashMap<String, Integer>();
+        for (var tab : config.fieldTabs()) {
+            var fields = tab.fields().stream().map(byField::remove).filter(Objects::nonNull).toList();
+            if (fields.isEmpty()) continue;
+            fields.forEach(field -> indices.put(field.field().name(), contents.size()));
+            tabs.addTab(tab.name(), fieldTab());
+            contents.add(fields);
+        }
+        if (!byField.isEmpty()) {
+            String name = "Other fields";
+            while (tabs.indexOfTab(name) >= 0) name += "…";
+            byField.keySet().forEach(field -> indices.put(field, contents.size()));
+            tabs.addTab(name, fieldTab());
+            contents.add(List.copyOf(byField.values()));
+        }
+        if (tabs.getTabCount() == 0) return;
+        fieldsByTab = tabs;
+        fieldTabIndices = Map.copyOf(indices);
+        int selected = selectedFieldTab == null ? -1 : tabs.indexOfTab(selectedFieldTab);
+        if (selected >= 0) tabs.setSelectedIndex(selected);
+        addSingle(this, tabs, firstFieldRow);
+        var pathAncestors = copyAncestors();
+        Runnable fillSelected = () -> {
+            int index = tabs.getSelectedIndex();
+            if (index < 0) return;
+            var panel = (JPanel) tabs.getComponentAt(index);
+            if (panel.getComponentCount() != 0) return;
+            // Delayed tabs still render with the same ancestor path as the first tab.
+            buildRows(panel, 0, contents.get(index), pathAncestors);
+        };
+        fillSelected.run();
+        tabs.addChangeListener(event -> {
+            if (tabs.getSelectedIndex() >= 0) selectedFieldTab = tabs.getTitleAt(tabs.getSelectedIndex());
+            fillSelected.run();
+            notifyOwnerLayoutChanged();
+        });
+    }
+
+    private static JPanel fieldTab() {
+        var panel = new JPanel(new GridBagLayout());
+        panel.setOpaque(false);
+        return panel;
+    }
+
+    private void buildRows(JPanel target, int row, List<RenderExecutor.Decision> decisions) {
+        buildRows(target, row, decisions, ancestors);
+    }
+
+    private void buildRows(JPanel target, int row, List<RenderExecutor.Decision> decisions, Set<Object> pathAncestors) {
+        var textRows = new ArrayList<TextBlock.Row>();
         List<RenderExecutor.Decision> ordered = new ArrayList<>();
         for (RenderExecutor.Decision decision : decisions) {
             if (isAvatar(decision)) ordered.add(decision);
@@ -983,11 +1048,11 @@ public class Card extends JPanel implements RenderedInstanceHost {
             }
 
             if (!textRows.isEmpty()) {
-                row = addTextBlock(textRows, row);
+                row = addTextBlock(target, textRows, row);
                 textRows.clear();
             }
 
-            JComponent component = paint(decision, label, ancestors);
+            JComponent component = paint(decision, label, pathAncestors);
             if (component != null) {
                 // Rendering uses the human label; search and config address the stable
                 // machine key. Keep both on the resulting field component.
@@ -996,12 +1061,12 @@ public class Card extends JPanel implements RenderedInstanceHost {
                 component.putClientProperty(FieldProperties.FIELD_PATH_PROPERTY, fieldPath);
                 component.putClientProperty(
                         FieldProperties.FIELD_VALUE_PROPERTY, decision.value());
-                addSingle(component, row++);
+                addSingle(target, component, row++);
             }
         }
 
         if (!textRows.isEmpty()) {
-            row = addTextBlock(textRows, row);
+            row = addTextBlock(target, textRows, row);
         }
 
         // Root cards only: pin fields to the top by absorbing any extra
@@ -1009,7 +1074,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
         // centre the content (which left a variable gap). Nested panels are
         // content-sized, so they don't need it.
         if (path.isRoot()) {
-            add(Box.createGlue(), GridBagUtils.weighted(
+            target.add(Box.createGlue(), GridBagUtils.weighted(
                     0, row + 1, 1.0, 1.0,
                     GridBagConstraints.NORTHWEST,
                     GridBagConstraints.BOTH,
@@ -1026,11 +1091,11 @@ public class Card extends JPanel implements RenderedInstanceHost {
         return new RenderSink.Occurrence(path, "", path.dotted());
     }
 
-    private int addTextBlock(List<TextBlock.Row> rows, int row) {
+    private int addTextBlock(JPanel target, List<TextBlock.Row> rows, int row) {
         TextBlock block = new TextBlock(rows);
 
         if (!block.isEmpty()) {
-            addSingle(block, row++);
+            addSingle(target, block, row++);
         }
 
         return row;
@@ -1091,6 +1156,15 @@ public class Card extends JPanel implements RenderedInstanceHost {
     private JComponent paintLeaf(RenderExecutor.Decision decision, String label) {
         FieldPath fieldPath = decision.at().path();
         Object value = decision.displayValue(viewable);
+        if (value instanceof ExpandableField expandable) {
+            return paintExpandableField(expandable, decision, label);
+        }
+        if (value instanceof InlineField field) {
+            var row = new JPanel(new BorderLayout());
+            row.setOpaque(false);
+            row.add(field.open(renderContext.showsImageThumbnails(), () -> fieldResized(row)), BorderLayout.CENTER);
+            return row;
+        }
         if (decision.representation() == Representation.LINK
                 && value instanceof String url && !url.isBlank()) {
             FieldRef field = decision.field() == null ? null : decision.field().field();
@@ -1107,6 +1181,46 @@ public class Card extends JPanel implements RenderedInstanceHost {
             value = blurForQuiz(image);
         }
         return ValueRenderer.leaf(label, fieldPath, value, renderContext.showsImageThumbnails());
+    }
+
+    private JComponent paintExpandableField(ExpandableField value, RenderExecutor.Decision decision,
+            String label) {
+        var row = new JPanel(new BorderLayout());
+        row.setOpaque(false);
+        Runnable resized = () -> fieldResized(row);
+        var body = new JComponent[1];
+        var disclosure = new ExpandablePanel(decision.open(),
+                () -> fieldDisclosureButton(label, decision, false),
+                () -> fieldDisclosureButton(label, decision, true),
+                () -> {
+                    if (body[0] == null) body[0] = value.open(renderContext.showsImageThumbnails(), resized);
+                    return body[0];
+                });
+        disclosure.onExpansionChanged(expanded -> {
+            renderContext.setExpanded(value.disclosureKey(), expanded);
+            resized.run();
+        });
+        row.add(disclosure, BorderLayout.CENTER);
+        return row;
+    }
+
+    private void fieldResized(JComponent row) {
+        row.revalidate();
+        var host = RenderedInstanceHost.hostOf(row);
+        if (host instanceof Card card) card.notifyOwnerLayoutChanged();
+        else if (host != null) renderContext.notifyCardResized(host.renderedInstance());
+    }
+
+    private static JButton fieldDisclosureButton(String label, RenderExecutor.Decision decision, boolean expanded) {
+        String name = decision.field().name();
+        var button = new JButton((expanded ? "▼ " : "▶ ") + label);
+        button.setName(name + ".disclosure");
+        button.getAccessibleContext().setAccessibleName((expanded ? "Collapse " : "Expand ") + name);
+        button.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
+        button.setHorizontalAlignment(SwingConstants.LEADING);
+        button.setContentAreaFilled(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return button;
     }
 
     /** A repeated inline object links back to the card already on its path. */
@@ -1735,7 +1849,7 @@ public class Card extends JPanel implements RenderedInstanceHost {
     }
 
     private boolean isTextBlockCandidate(FieldRef field, Object value) {
-        if (value == null || isEmptyCollectionOrMap(value)) {
+        if (value == null || value instanceof InlineField || isEmptyCollectionOrMap(value)) {
             return false;
         }
 
@@ -1812,14 +1926,14 @@ public class Card extends JPanel implements RenderedInstanceHost {
         return copy;
     }
 
-    private void addSingle(Component comp, int row) {
+    private void addSingle(JPanel target, Component comp, int row) {
         renderedConfiguredContent = true;
 
         boolean contentSized = comp instanceof JComponent component
                 && Boolean.TRUE.equals(component.getClientProperty(
                         FieldProperties.CONTENT_SIZED_PROPERTY));
 
-        add(comp, GridBagUtils.weighted(
+        target.add(comp, GridBagUtils.weighted(
                 0, row,
                 contentSized ? 0.0 : 1.0, 0.0,
                 GridBagConstraints.NORTHWEST,

@@ -3,6 +3,9 @@ package objectview.viewconfig;
 import objectview.Viewable;
 import objectview.ViewableAdapter;
 import objectview.field.FieldPath;
+import objectview.field.FieldRole;
+import objectview.field.FieldSet;
+import objectview.field.ViewableContractFieldSet;
 import objectview.utils.swing.WrapLayout;
 
 import javax.swing.*;
@@ -35,6 +38,7 @@ public class ViewConfigEditor extends JPanel {
     // installed after construction (setFieldTypes) can name fields the sample or class
     // did not, and the entered shorthand must be rewritten against that, not lost.
     private ViewConfig enteredConfig;
+    private final JButton fieldTabsButton = new JButton("Arrange field tabs…");
     private final boolean nestedDefaultNameOnly;
     private final boolean minorOnly;
     private Viewable sample;
@@ -246,6 +250,9 @@ public class ViewConfigEditor extends JPanel {
         emptyFieldsBox.setSelected(enteredConfig.showsEmptyFields());
         emptyFieldsBox.addActionListener(e -> fireConfigChanged());
         rootsFoldedBar.add(emptyFieldsBox);
+        fieldTabsButton.setVisible(false);
+        fieldTabsButton.addActionListener(event -> configureTabs());
+        fieldControls.add(fieldTabsButton);
         rootsFoldedBar.setVisible(false);
         JPanel north = new JPanel(new BorderLayout());
         north.add(rootsFoldedBar, BorderLayout.NORTH);
@@ -521,7 +528,7 @@ public class ViewConfigEditor extends JPanel {
         allMinorFieldsBox.setVisible(governs
                 && (!ConfigFieldRowSource.INSTANCE.minorFieldsDecidable(context)
                     || ConfigFieldRowSource.INSTANCE.hasMinorFields(context)));
-        fieldControls.setVisible(allMinorFieldsBox.isVisible() || offersBulkSelection());
+        fieldControls.setVisible(allMinorFieldsBox.isVisible() || offersBulkSelection() || fieldTabsButton.isVisible());
         // A table that does not govern minor fields must not emit a stale choice.
         if (!governs) allMinorFieldsBox.setSelected(false);
         revalidate();
@@ -1337,6 +1344,31 @@ public class ViewConfigEditor extends JPanel {
                 ? ViewConfig.SHOW_EMPTY_FIELDS_BY_DEFAULT : enteredConfig.showsEmptyFields());
         offersRootsFolded = true;
         rootsFoldedBar.setVisible(true);
+        offerFieldTabs();
+    }
+
+    /** Offers tab arrangement on an editor used for presentation. */
+    public void offerFieldTabs() {
+        fieldTabsButton.setVisible(true);
+        fieldControls.setVisible(true);
+    }
+
+    private void configureTabs() {
+        var config = getConfig();
+        String display = sample == null ? ViewableContractFieldSet.displayKey(config.getCls())
+                : ViewableContractFieldSet.displayKey(FieldSet.of(sample));
+        var fields = (treeMode ? allRows : rows).stream().map(state -> state.row)
+                .filter(row -> row.isField() && row.path().size() == 1 && !isExcluded(row.path()))
+                .map(FieldRow::configName)
+                .filter(name -> {
+                    var type = typeSource == null ? null : typeSource.field(name);
+                    return !name.equals(display) && (type == null || type.role() != FieldRole.DISPLAY);
+                }).distinct().toList();
+        var tabs = ViewTabsEditor.edit(this, config.fieldTabs(), fields);
+        if (tabs == null) return;
+        enteredConfig.fieldTabs(tabs);
+        sourceConfig.fieldTabs(tabs);
+        fireConfigChanged();
     }
 
     /** The view's "captions only" choice, or null when this editor does not offer it. */

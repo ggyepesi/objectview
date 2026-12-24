@@ -52,6 +52,37 @@ public class ViewConfig {
     // a finite field selection records that different meaning explicitly above.
     private ViewConfig inheritedFrom;
 
+    /** Direct fields assigned to one tab. The first configured tab opens by default. */
+    public record Tab(String name, List<String> fields) {
+        public Tab {
+            name = Objects.requireNonNull(name).strip();
+            if (name.isEmpty()) throw new IllegalArgumentException("Enter a tab name.");
+            fields = fields == null ? List.of() : List.copyOf(fields);
+        }
+
+        @Override public String toString() { return name; }
+    }
+
+    private List<Tab> fieldTabs = List.of();
+
+    public List<Tab> fieldTabs() { return fieldTabs; }
+
+    /** Tabs arrange selected fields. Unticked fields remain hidden. */
+    public ViewConfig fieldTabs(List<Tab> tabs) {
+        var names = new HashSet<String>();
+        var assigned = new HashSet<String>();
+        var copy = tabs == null ? List.<Tab>of() : List.copyOf(tabs);
+        for (var tab : copy) {
+            if (!names.add(tab.name())) throw new IllegalArgumentException("Duplicate tab " + tab.name());
+            for (String field : tab.fields()) {
+                if (!assigned.add(field)) throw new IllegalArgumentException(field + " is assigned to more than one tab.");
+            }
+        }
+        fieldTabs = copy;
+        return this;
+    }
+
+
     public static ViewConfig of(Class<? extends Viewable> cls) {
         ViewConfig c = new ViewConfig();
         c.cls = cls;
@@ -295,6 +326,7 @@ public class ViewConfig {
         blurImages = source.blurImages;
         answerType = source.answerType;
         rootsFolded = source.rootsFolded;
+        fieldTabs = source.fieldTabs;
         emptyFieldsVisible(source.emptyFieldsVisible);
         instanceTextLinksVisible(source.instanceTextLinksVisible);
         return this;

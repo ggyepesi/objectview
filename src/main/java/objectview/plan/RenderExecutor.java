@@ -1,6 +1,7 @@
 package objectview.plan;
 
 import objectview.Viewable;
+import objectview.field.DisclosureValue;
 import objectview.field.FieldPath;
 import objectview.field.FieldRef;
 import objectview.field.FieldRole;
@@ -293,6 +294,10 @@ public final class RenderExecutor {
                             Object value, RenderSink.Occurrence at, boolean member,
                             Set<?> ancestors, boolean hasKeyCaption) {
         value = presentedValue(value, field.child());
+        if (value instanceof DisclosureValue expandable) {
+            return new Decision(Kind.LEAF, at, field, representation, value,
+                    null, disclosure.isExpanded(expandable.disclosureKey(), false), 0, null);
+        }
         if (representation == Representation.VALUE) representation = ValueShape.of(value);
         switch (representation) {
             case COLLECTION -> {
@@ -374,6 +379,8 @@ public final class RenderExecutor {
             if (out.size() >= limit) return;
             if (decision.kind() == Kind.OBJECT) {
                 openableObject(decision, true, ancestors, out, limit);
+            } else if (decision.kind() == Kind.LEAF && decision.value() instanceof DisclosureValue expandable) {
+                out.add(expandable.disclosureKey());
             } else if (decision.kind() == Kind.COLLECTION && decision.size() > 0) {
                 if (!decision.singleMemberInline()) out.add(decision.value());
                 if (decision.value() instanceof Map<?, ?> map && !decision.field().field().mapKeyType().isBlank()) {

@@ -136,7 +136,7 @@ public interface FieldSet {
             effective = dynamic.dynamicFieldSchema();
         }
         if (effective != null) {
-            backing = new SchemaFieldSet(backing, effective);
+            backing = new SchemaFieldSet(object, backing, effective);
             FieldRef display = backing.displayField();
             if (object instanceof DynamicFields dynamic && display != null
                     && !dynamic.viewFieldValues().containsKey(display.name())) {

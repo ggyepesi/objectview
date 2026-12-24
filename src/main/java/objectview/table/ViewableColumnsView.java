@@ -64,7 +64,6 @@ public final class ViewableColumnsView
     // A media cell is a THUMBNAIL. A card can give an image its full display box; a row
     // cannot — one 150px image would set the height of every row beside it. The pane
     // scales the picture into this box and still opens it full size on double-click.
-    private static final int MEDIA_CELL_SIZE = 64;
     private static final Color GRID = new Color(224, 224, 224);
     private static final Color HEADER_BACKGROUND = new Color(245, 245, 245);
     private static final int CELL_PAD_X = 6;
@@ -78,6 +77,7 @@ public final class ViewableColumnsView
     private final boolean linkedProjection;
     private final String declaredRootType;
     private final Function<Object, JComponent> topLevelResolver;
+    private final java.util.function.Consumer<Viewable> resizeHandler;
 
     private List<Viewable> items;
     private List<PathInfo> columns = List.of();
@@ -121,6 +121,8 @@ public final class ViewableColumnsView
         topLevelResolver = linkedProjection ? null
                 : o -> o instanceof Viewable q ? list.buildIfNeeded(q) : null;
         this.context.addTopLevelResolver(topLevelResolver);
+        resizeHandler = list::remeasureCard;
+        this.context.addCardResizeHandler(resizeHandler);
 
         this.scroll = new JScrollPane();
         // The header spans the same width the list gives its rows, so equal columns align and
@@ -298,7 +300,10 @@ public final class ViewableColumnsView
         return row;
     }
 
-    public void dispose() { context.removeTopLevelResolver(topLevelResolver); }
+    public void dispose() {
+        context.removeTopLevelResolver(topLevelResolver);
+        context.removeCardResizeHandler(resizeHandler);
+    }
 
     // A row's config, rewritten into plain ticks once per (config, logical type): the
     // table's boundary for directive 25, as a card's is for cards. Cells then read only
@@ -324,7 +329,7 @@ public final class ViewableColumnsView
      *  is laid out as a thumbnail. The cell is asked once, when it is built. */
     private static void capMedia(Component component) {
         if (component instanceof ImagePane pane) {
-            pane.setDisplayCap(MEDIA_CELL_SIZE);
+            pane.setDisplayCap(ImagePane.THUMBNAIL_DISPLAY_CAP);
             return;
         }
         if (component instanceof Container container) {

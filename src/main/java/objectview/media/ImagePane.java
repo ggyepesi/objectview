@@ -71,6 +71,7 @@ public class ImagePane extends JPanel
     // Cap on the pane's preferred (layout) size — the painted image scales to
     // fit, so a huge natural image doesn't blow up or collapse the card grid.
     private static final int MAX_DISPLAY_SIZE = 400;
+    public static final int THUMBNAIL_DISPLAY_CAP = 64;
 
     // The cap this pane actually uses. A card can give an image the full box; a
     // layout that cannot (a table row must not be 150px tall for one thumbnail)

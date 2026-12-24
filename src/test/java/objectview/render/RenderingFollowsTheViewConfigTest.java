@@ -12,6 +12,7 @@ import objectview.field.ViewableContractFieldSet;
 import objectview.virtual.VirtualizedCardList;
 import objectview.viewconfig.ViewConfig;
 import objectview.viewconfig.ViewConfigEditor;
+import objectview.viewconfig.ViewConfigJsonIO;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -22,10 +23,12 @@ import java.awt.Dimension;
 import java.awt.Point;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.JTabbedPane;
 import javax.swing.RepaintManager;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
@@ -51,6 +54,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * chip, which painted every member's name with DISPLAY unticked.
  */
 class RenderingFollowsTheViewConfigTest {
+
+    @Test void fieldTabsRoundTripAndRevealTheRequestedFieldWithoutChangingItsTick() throws Exception {
+        var config = ViewConfig.leaf();
+        config.addField("title", ViewConfig.leaf());
+        config.addField("evidence", ViewConfig.leaf());
+        config.fieldTabs(List.of(
+                new ViewConfig.Tab("Overview", List.of("title")),
+                new ViewConfig.Tab("Details", List.of("evidence")),
+                new ViewConfig.Tab("Unselected", List.of(ViewableContractFieldSet.DISPLAY_KEY))));
+        var reopened = ViewConfigJsonIO.fromTree(ViewConfigJsonIO.toTree(config));
+        assertEquals(config.fieldTabs(), reopened.fieldTabs());
+        SwingUtilities.invokeAndWait(() -> {
+            var value = new SourcedValue();
+            var card = new Card(value, reopened, new RenderContext(List.of(value)), false);
+            var tabs = fieldTabs(card);
+            assertEquals(2, tabs.getTabCount());
+            assertEquals("Overview", tabs.getTitleAt(tabs.getSelectedIndex()));
+            assertTrue(paints(tabs.getSelectedComponent(), "ordinary text"));
+            assertFalse(paints(card, "one source"));
+
+            card.revealPath(FieldPath.of("evidence"));
+            assertEquals("Details", tabs.getTitleAt(tabs.getSelectedIndex()));
+            assertTrue(paints(tabs.getSelectedComponent(), "one source"));
+
+            card.refresh();
+            var refreshed = fieldTabs(card);
+            assertEquals("Details", refreshed.getTitleAt(refreshed.getSelectedIndex()));
+            assertTrue(paints(refreshed.getSelectedComponent(), "one source"));
+            assertFalse(paints(card, "Source example"));
+        });
+    }
+
+    private static JTabbedPane fieldTabs(Card card) {
+        return Arrays.stream(card.getComponents()).filter(JTabbedPane.class::isInstance)
+                .map(JTabbedPane.class::cast).findFirst().orElseThrow();
+    }
 
     @Test void theSourceToggleUpdatesCardsAndTableColumnsWithoutChangingTheirTicks() throws Exception {
         SwingUtilities.invokeAndWait(() -> {

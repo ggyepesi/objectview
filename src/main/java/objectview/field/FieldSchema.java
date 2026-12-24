@@ -19,6 +19,11 @@ public interface FieldSchema {
      *  null/absent on any given instance). */
     List<FieldRef> fields();
 
+    /** A schema may supply a presentation-only value without changing the backing. */
+    default Object readViewValue(objectview.Viewable owner, String name, FieldSet backing) {
+        return backing.read(name);
+    }
+
     /** Authoritative metadata for {@code name}, or null when the schema doesn't
      *  describe it (the caller falls back to value inference). */
     default FieldRef field(String name) {

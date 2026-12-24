@@ -4,6 +4,7 @@ import objectview.utils.swing.GridBagUtils;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public class ExpandablePanel extends JPanel {
@@ -15,6 +16,7 @@ public class ExpandablePanel extends JPanel {
     private boolean expanded;
     private JComponent header;
     private JComponent body;
+    private Consumer<Boolean> expansionListener = ignored -> { };
 
     public ExpandablePanel(
             boolean initiallyExpanded,
@@ -38,9 +40,16 @@ public class ExpandablePanel extends JPanel {
     }
 
     public void toggle() {
+        boolean restoreFocus = header != null && header.isFocusOwner();
         expanded = !expanded;
         rebuildLocal();
         localRelayout();
+        expansionListener.accept(expanded);
+        if (restoreFocus && header != null) header.requestFocusInWindow();
+    }
+
+    public void onExpansionChanged(Consumer<Boolean> listener) {
+        expansionListener = listener == null ? ignored -> { } : listener;
     }
 
     /** Rebuild the header/body without changing expansion state. Useful when a
@@ -58,17 +67,19 @@ public class ExpandablePanel extends JPanel {
                 : collapsedHeaderSupplier.get();
 
         if (header != null) {
-            header.addMouseListener(new java.awt.event.MouseAdapter() {
-                @Override
-                public void mouseClicked(java.awt.event.MouseEvent e) {
-                    if (SwingUtilities.isLeftMouseButton(e)
-                            && e.getClickCount() == 1
-                            && !e.isShiftDown()) {
-                        e.consume();
-                        toggle();
+            if (header instanceof AbstractButton button) {
+                button.addActionListener(event -> toggle());
+            } else {
+                header.addMouseListener(new java.awt.event.MouseAdapter() {
+                    @Override public void mouseClicked(java.awt.event.MouseEvent event) {
+                        if (SwingUtilities.isLeftMouseButton(event)
+                                && event.getClickCount() == 1 && !event.isShiftDown()) {
+                            event.consume();
+                            toggle();
+                        }
                     }
-                }
-            });
+                });
+            }
 
             add(header, GridBagUtils.weighted(
                     0, 0,
