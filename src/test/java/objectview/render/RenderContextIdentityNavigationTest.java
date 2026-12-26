@@ -3,6 +3,7 @@ package objectview.render;
 import objectview.EdtTests;
 import objectview.ViewableAdapter;
 import objectview.virtual.VirtualizedCardList;
+import objectview.viewconfig.ViewConfig;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -144,6 +145,59 @@ class RenderContextIdentityNavigationTest {
             assertTrue(context.back());
             assertSame(origin, tabs.getSelectedComponent());
         });
+    }
+
+    @Test void backToARebuiltSectionKeepsTheOffsetWithinTheOriginalCard() {
+        var verifyOffset = new AtomicReference<Runnable>();
+        EdtTests.onEdt(() -> {
+            var origin = new Item("Region", "Q1", "Original region");
+            var oldContext = new RenderContext(List.of(origin));
+            var oldCard = Card.inSection(origin, ViewConfig.leaf(), oldContext, "Place", false);
+            var oldPane = new JScrollPane(oldCard);
+            oldPane.getViewport().setExtentSize(new Dimension(240, 120));
+            oldPane.getViewport().setViewSize(new Dimension(240, 300));
+            oldPane.getViewport().setViewPosition(new Point(0, 40));
+
+            var target = new Item("Country", "Q43", "Turkey");
+            var context = new RenderContext();
+            var targetCard = new JPanel();
+            var tabs = new JTabbedPane();
+            tabs.addTab("Place", oldPane);
+            tabs.addTab("Country", targetCard);
+            context.registerTopLevel(target, targetCard);
+
+            var reopened = new Item("Region", "Q1", "Reopened region");
+            var neighbouring = new Item("Region", "Q2", "Neighbouring region");
+            var current = new RenderContext(List.of(neighbouring, reopened));
+            var list = new VirtualizedCardList(item -> {
+                var card = new JPanel();
+                card.setPreferredSize(new Dimension(240, 200));
+                return card;
+            });
+            var currentPane = new JScrollPane();
+            list.install(currentPane);
+            currentPane.getViewport().setSize(240, 120);
+            list.setItems(List.of(neighbouring, reopened));
+            current.setSectionResolver((instance, type) -> {
+                assertSame(reopened, instance);
+                assertEquals("Place", type);
+                return list.buildIfNeeded(instance);
+            });
+
+            var point = RenderContext.captureReturnPoint(oldCard, () -> current);
+            assertTrue(context.focusWithReturn(target, point));
+            tabs.setComponentAt(0, currentPane);
+            assertSame(targetCard, tabs.getSelectedComponent());
+            assertTrue(context.back());
+            assertSame(currentPane, tabs.getSelectedComponent());
+            verifyOffset.set(() -> {
+                var card = list.builtCard(reopened);
+                assertNotNull(card);
+                assertEquals(card.getY() + 40, currentPane.getViewport().getViewPosition().y);
+            });
+            verifyOffset.get().run();
+        });
+        EdtTests.onEdt(() -> verifyOffset.get().run());
     }
 
     @Test void backRestoresTheOpenReaderAndFallsBackToTheStoryWhenItWasClosed() {

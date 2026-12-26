@@ -101,7 +101,7 @@ class MultiViewTabNavigationTest {
         });
     }
 
-    @Test void aSecondCrossTabLinkReplacesBackAndManualSelectionClearsIt() {
+    @Test void twoCrossTabLinksKeepBothReturnPointsWithoutAddingManualVisits() {
         EdtTests.onEdt(() -> {
             Fixture f = new Fixture();
             click(f.sourceLink);
@@ -111,11 +111,19 @@ class MultiViewTabNavigationTest {
             assertEquals("← Back to Two", back(f.multi).getText());
             back(f.multi).doClick();
             assertEquals(1, f.tabs.getSelectedIndex());
+            assertEquals("← Back to One", back(f.multi).getText());
+            back(f.multi).doClick();
+            assertEquals(0, f.tabs.getSelectedIndex());
             assertFalse(back(f.multi).isEnabled());
 
-            click(f.secondLink);
+            click(f.sourceLink);
+            f.tabs.setSelectedIndex(2);
+            assertEquals("← Back to One", back(f.multi).getText());
+            back(f.multi).doClick();
+            assertEquals(0, f.tabs.getSelectedIndex());
+            assertFalse(back(f.multi).isEnabled(), "manual selection does not add a visit");
+
             f.tabs.setSelectedIndex(0);
-            assertFalse(back(f.multi).isEnabled());
             assertTrue(f.multi.context().focusTopLevel(f.third));
             assertEquals(2, f.tabs.getSelectedIndex());
             assertFalse(back(f.multi).isEnabled(), "a programmatic focus is not a link");

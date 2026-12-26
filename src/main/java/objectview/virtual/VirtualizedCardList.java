@@ -508,17 +508,22 @@ public final class VirtualizedCardList
      */
     @Override
     public JComponent navigateToTop(Viewable q) {
-        return pinToTop(q, true);
+        return navigateTo(q, new Point());
+    }
+
+    /** Returns to a viewport position measured relative to this record's top edge. */
+    public JComponent navigateTo(Viewable q, Point scroll) {
+        return pin(q, true, scroll);
     }
 
     /** Pins the row after a reorder without turning viewport preservation into the
      * semantic "reveal this target" action used by search navigation. */
     @Override
     public JComponent pinToTop(Viewable q) {
-        return pinToTop(q, false);
+        return pin(q, false, new Point());
     }
 
-    private JComponent pinToTop(Viewable q, boolean reveal) {
+    private JComponent pin(Viewable q, boolean reveal, Point scroll) {
         int i = indexOf(q);
 
         if (i < 0 || viewport == null) {
@@ -553,18 +558,18 @@ public final class VirtualizedCardList
          * deferred final drift correction.
          */
         rebuildTops();
-        scrollIndexToTop(i);
+        scrollIndex(i, scroll);
         updateVisible();
 
         rebuildTops();
-        scrollIndexToTop(i);
+        scrollIndex(i, scroll);
         updateVisible();
 
         int generation = navGeneration;
 
         SwingUtilities.invokeLater(() -> {
             if (generation == navGeneration) {
-                repinIfDrifted(q, i);
+                repinIfDrifted(q, i, scroll);
             }
         });
 
@@ -585,7 +590,7 @@ public final class VirtualizedCardList
 
     private void repinIfDrifted(
             Viewable q,
-            int expectedIndex) {
+            int expectedIndex, Point scroll) {
 
         if (viewport == null || indexOf(q) != expectedIndex) {
             return;
@@ -593,30 +598,30 @@ public final class VirtualizedCardList
 
         rebuildTops();
 
-        int wantY = clampTop(expectedIndex);
+        int wantY = scrollY(expectedIndex, scroll);
         int haveY = viewport.getViewPosition().y;
 
         if (Math.abs(haveY - wantY) > 1) {
-            scrollIndexToTop(expectedIndex);
+            scrollIndex(expectedIndex, scroll);
             updateVisible();
         }
     }
 
-    private void scrollIndexToTop(int i) {
+    private void scrollIndex(int i, Point scroll) {
         setSize(
                 Math.max(getWidth(), effectiveWidth()),
                 preferredContentHeight()
                );
 
         viewport.setViewPosition(
-                new Point(0, clampTop(i))
+                new Point(scroll.x, scrollY(i, scroll))
                                 );
     }
 
-    private int clampTop(int i) {
+    private int scrollY(int i, Point scroll) {
         return Math.max(
                 0,
-                Math.min(tops[i], maxScrollY())
+                Math.min(tops[i] + scroll.y, maxScrollY())
                        );
     }
 

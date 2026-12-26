@@ -17,6 +17,9 @@ public interface RenderedInstanceHost extends RenderRefreshHost {
 
     default RenderContext renderedInstanceContext() { return null; }
 
+    /** The section in which the instance is displayed, when it has a declared type. */
+    default String renderedSectionType() { return null; }
+
     /** The host's occurrence prefix; text in a nested card keeps the same local field address. */
     default FieldPath renderedInstancePath() { return FieldPath.ROOT; }
 

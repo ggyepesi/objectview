@@ -486,6 +486,10 @@ public final class ViewableColumnsView
             return context;
         }
 
+        @Override public String renderedSectionType() {
+            return declaredRootType;
+        }
+
         @Override public void setHighlightColor(Color color) {
             this.highlightColor = color;
             repaint();

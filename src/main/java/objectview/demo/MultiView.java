@@ -633,15 +633,14 @@ public class MultiView extends JPanel {
         SectionPages() {
             tabs.setName("objectview.sections.tabs");
             tabs.addChangeListener(ignored -> {
-                context.clearBack();
                 if (tabs.getParent() == center) synchronizeSearchNavigation();
+                context.updateBack();
             });
         }
 
         private void rebuild() {
             Page selected = selectedPage();
             List<Integer> previous = selected == null ? List.of() : selected.sections();
-            context.clearBack();
             center.removeAll();
             tabs.removeAll();
             ordered.clear();

@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 public class RenderContext {
 
@@ -340,12 +341,46 @@ public class RenderContext {
         return () -> emptyFieldViews.remove(view);
     }
 
-    private final java.util.Deque<ReturnPoint> backStack = new java.util.ArrayDeque<>();
-    private final Action backAction = new AbstractAction("← Back") {
-        @Override public void actionPerformed(java.awt.event.ActionEvent event) { back(); }
-    };
+    private final NavigationHistory localHistory = new NavigationHistory();
 
-    private interface ReturnPoint {
+    /** A window can share one stack across its render contexts. */
+    public static final class NavigationHistory {
+        private final java.util.Deque<ReturnPoint> backStack = new java.util.ArrayDeque<>();
+        private final Action backAction = new AbstractAction("← Back") {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { back(); }
+        };
+
+        public NavigationHistory() { refresh(); }
+
+        public void clear() {
+            backStack.clear();
+            refresh();
+        }
+
+        public void refresh() {
+            ReturnPoint mark = backStack.peek();
+            backAction.putValue(Action.NAME, mark == null ? "← Back" : mark.caption());
+            backAction.setEnabled(mark != null);
+        }
+
+        private void push(ReturnPoint mark) {
+            backStack.push(mark);
+            refresh();
+        }
+
+        private boolean back() {
+            while (!backStack.isEmpty()) {
+                if (backStack.pop().restore()) {
+                    refresh();
+                    return true;
+                }
+            }
+            refresh();
+            return false;
+        }
+    }
+
+    public interface ReturnPoint {
         boolean restore();
         String caption();
     }
@@ -380,30 +415,66 @@ public class RenderContext {
         }
     }
 
-    private record NavMark(Component origin, JViewport viewport, Point position,
-                           List<TabLocation> tabs) implements ReturnPoint {
-        private static NavMark of(Component origin) {
-            if (origin == null) return null;
-            JViewport viewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, origin);
-            return new NavMark(origin, viewport, viewport == null ? null : viewport.getViewPosition(),
-                    TabLocation.enclosingTabs(origin));
+    /** Captures the viewport now, with an optional lookup for a rebuilt instance view. */
+    public static ReturnPoint captureReturnPoint(Component origin, Supplier<RenderContext> currentContext) {
+        if (origin == null) return null;
+        JViewport viewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, origin);
+        Component anchor = viewport == null ? origin : viewport;
+        Point position = viewport == null ? null : viewport.getViewPosition();
+        SourceCard source = currentContext == null ? null : SourceCard.capture(origin, viewport, position);
+        return new NavMark(origin, viewport, position, rootOf(anchor), TabLocation.enclosingTabs(anchor),
+                source, currentContext);
+    }
+
+    private static Component rootOf(Component component) {
+        while (component.getParent() != null) component = component.getParent();
+        return component;
+    }
+
+    private record SourceCard(Viewable instance, String sectionType, Point scroll) {
+        private static SourceCard capture(Component origin, JViewport viewport, Point position) {
+            Component card = null;
+            RenderedInstanceHost rendered = null;
+            for (Component component = origin; component != null && component != viewport;
+                    component = component.getParent()) {
+                if (component instanceof RenderedInstanceHost host) {
+                    card = component;
+                    rendered = host;
+                }
+            }
+            if (rendered == null || rendered.renderedInstance() == null) return null;
+            var scroll = position == null ? null : new Point(position.x,
+                    position.y - SwingUtilities.convertPoint(card, 0, 0, viewport.getView()).y);
+            return new SourceCard(rendered.renderedInstance(), rendered.renderedSectionType(), scroll);
+        }
+    }
+
+    private record NavMark(Component origin, JViewport viewport, Point position, Component originalRoot,
+                           List<TabLocation> tabs, SourceCard source, Supplier<RenderContext> currentContext)
+            implements ReturnPoint {
+        private Component anchor() { return viewport == null ? origin : viewport; }
+
+        private boolean live() {
+            if (viewport != null && viewport.getView() == null) return false;
+            var window = SwingUtilities.getWindowAncestor(anchor());
+            return window == null ? rootOf(anchor()) == originalRoot : window.isDisplayable();
         }
 
-        // Revealing a previously hidden class can regroup the tabs. The source
-        // viewport travels with its section, so use its current enclosing tabs.
+        // A section can move into another tab or window while keeping its viewport.
         private List<TabLocation> returnTabs() {
-            List<TabLocation> current = TabLocation.enclosingTabs(viewport == null ? origin : viewport);
-            return current.isEmpty() ? tabs.stream()
-                    .filter(tab -> tab.tabs().indexOfComponent(tab.page()) >= 0).toList() : current;
+            return live() ? TabLocation.enclosingTabs(anchor()) : tabs;
         }
 
         @Override public boolean restore() {
-            if (viewport != null && viewport.getView() == null) return false;
+            if (!live()) {
+                RenderContext current = source == null ? null : currentContext.get();
+                return current != null && current.focus(source.instance(), source.sectionType(), null, source.scroll());
+            }
             List<TabLocation> location = returnTabs();
             if (viewport == null && location.isEmpty() && !origin.isShowing()) return false;
-            for (TabLocation tab : location) tab.tabs().setSelectedComponent(tab.page());
+            location.forEach(TabLocation::reveal);
             if (viewport != null) viewport.setViewPosition(position);
-            activateHost(viewport == null ? origin : viewport);
+            activateHost(anchor());
             if (origin.isShowing()) origin.requestFocusInWindow();
             return true;
         }
@@ -419,30 +490,19 @@ public class RenderContext {
     }
 
     /** The same action is presented by an ordinary search panel or its coordinated host. */
-    public Action backAction() { return backAction; }
+    public Action backAction() { return navigationHistory().backAction; }
 
-    public void clearBack() {
-        backStack.clear();
-        updateBack();
+    private NavigationHistory navigationHistory() {
+        var shared = referenceOpener == null ? null : referenceOpener.navigationHistory();
+        return shared == null ? localHistory : shared;
     }
 
-    void updateBack() {
-        ReturnPoint mark = backStack.peek();
-        backAction.putValue(Action.NAME, mark == null ? "← Back" : mark.caption());
-        backAction.setEnabled(mark != null);
-    }
+    public void clearBack() { navigationHistory().clear(); }
+
+    public void updateBack() { navigationHistory().refresh(); }
 
     /** Restores the tab and scroll position before the last reference jump. */
-    public boolean back() {
-        while (!backStack.isEmpty()) {
-            if (backStack.pop().restore()) {
-                updateBack();
-                return true;
-            }
-        }
-        updateBack();
-        return false;
-    }
+    public boolean back() { return navigationHistory().back(); }
 
     public boolean isExpanded(Object target) {
         return isExpanded(target, false);
@@ -567,9 +627,7 @@ public class RenderContext {
         boolean owns(Viewable value) { return members.contains(value); }
     }
 
-    public RenderContext() {
-        updateBack();
-    }
+    public RenderContext() { }
 
     public boolean inPlaceNavigation() {
         return inPlaceNavigation;
@@ -636,7 +694,6 @@ public class RenderContext {
         topLevel.clear();
         topLevelByIdentity.clear();
         topLevelComponents.clear();
-        clearBack();
         addTopLevels(viewables);
         executor = null;
     }
@@ -682,9 +739,18 @@ public class RenderContext {
         /** Returns whether the host handles the link. Report a missing target on the EDT. */
         boolean open(Viewable target, Component origin, Runnable unavailable);
 
+        /** The history shared by the views this opener can navigate between. */
+        default NavigationHistory navigationHistory() { return null; }
+
+        /** Captures where navigation started, even when opening the target is asynchronous. */
+        default ReturnPoint captureReturnPoint(Component origin) {
+            return RenderContext.captureReturnPoint(origin, null);
+        }
+
         /** Whether the host already knows this link has a target. A link it knows has
          *  none renders as text from the start rather than after a click. */
         default boolean available(Viewable target) { return true; }
+
         /** The caption of the loaded card this link opens, if known. */
         default String caption(Viewable target) { return null; }
     }
@@ -722,7 +788,12 @@ public class RenderContext {
 
     /** The link component identifies where the reader can return after navigation. */
     public boolean focusTopLevel(Object object, Component origin) {
-        return focusWithReturn(object, NavMark.of(origin));
+        return focusWithReturn(object, captureReturnPoint(origin));
+    }
+
+    private ReturnPoint captureReturnPoint(Component origin) {
+        return referenceOpener == null ? captureReturnPoint(origin, null)
+                : referenceOpener.captureReturnPoint(origin);
     }
 
     private java.util.function.BiFunction<Viewable, String, JComponent> sectionResolver;
@@ -735,13 +806,13 @@ public class RenderContext {
         if (enclosingNavigation == null && (sectionResolver == null || targetType == null)) {
             return focusTopLevel(object, origin);
         }
-        return focusWithReturn(object, targetType, NavMark.of(origin));
+        return focus(object, targetType, captureReturnPoint(origin), null);
     }
 
     /** One ordinary Back entry whose preferred origin is a live full-text reader. */
     boolean focusFromReader(Viewable target, Component reader, Viewable story,
             java.util.function.BooleanSupplier readerOpen, Runnable raiseReader) {
-        NavMark mark = NavMark.of(reader);
+        ReturnPoint mark = captureReturnPoint(reader);
         return focusWithReturn(target, new ReturnPoint() {
             @Override public boolean restore() {
                 if (readerOpen.getAsBoolean() && mark != null && mark.restore()) {
@@ -760,14 +831,15 @@ public class RenderContext {
         });
     }
 
-    private boolean focusWithReturn(Object object, ReturnPoint mark) {
-        return focusWithReturn(object, null, mark);
+    /** Follows a link with the origin already captured at the time of the click. */
+    public boolean focusWithReturn(Object object, ReturnPoint mark) {
+        return focus(object, null, mark, null);
     }
 
-    private boolean focusWithReturn(Object object, String targetType, ReturnPoint mark) {
+    private boolean focus(Object object, String targetType, ReturnPoint mark, Point scroll) {
         Object target = canonicalTopLevel(object);
         if (target == null) {
-            return enclosingNavigation != null && enclosingNavigation.focusWithReturn(object, targetType, mark);
+            return enclosingNavigation != null && enclosingNavigation.focus(object, targetType, mark, scroll);
         }
         JComponent fromMap = sectionResolver != null && targetType != null && target instanceof Viewable value
                 ? sectionResolver.apply(value, targetType) : null;
@@ -805,7 +877,7 @@ public class RenderContext {
         if (component == null) {
             return false;
         }
-        focusRenderedCard(component, target, mark);
+        focusRenderedCard(component, target, mark, scroll);
         return true;
     }
 
@@ -814,23 +886,19 @@ public class RenderContext {
     void focusShownAncestor(Viewable target, Component origin) {
         for (Component ancestor = origin.getParent(); ancestor != null; ancestor = ancestor.getParent()) {
             if (ancestor instanceof Card card && card.renderedInstance() == target) {
-                focusRenderedCard(card, target, NavMark.of(origin));
+                focusRenderedCard(card, target, captureReturnPoint(origin), null);
                 return;
             }
         }
         focusTopLevel(target, origin);
     }
 
-    private void focusRenderedCard(JComponent component, Object target, ReturnPoint mark) {
+    private void focusRenderedCard(JComponent component, Object target, ReturnPoint mark, Point scroll) {
         // A newly visible tab can recycle an off-screen card on its first layout.
         // Remember the list before revealing the tab, then navigate by instance.
         Container originalParent = component.getParent();
         TabLocation.enclosingTabs(component).forEach(TabLocation::reveal);
-        // A tab change may clear Back, so record the origin after revealing it.
-        if (mark != null) {
-            backStack.push(mark);
-            updateBack();
-        }
+        if (mark != null) navigationHistory().push(mark);
 
         Container parent = component.getParent();
         JViewport viewport = (JViewport)
@@ -841,7 +909,7 @@ public class RenderContext {
             // Variable-height virtualization: the card's absolute offset shifts as
             // scrolling measures its neighbours, so delegate to a stabilizing scroll
             // (a plain setViewPosition lands a few cards off, intermittently).
-            JComponent settled = vcl.navigateToTop(q);
+            JComponent settled = scroll == null ? vcl.navigateToTop(q) : vcl.navigateTo(q, scroll);
             if (settled != null) {
                 component = settled;
             }
@@ -854,8 +922,9 @@ public class RenderContext {
                     parent, component.getLocation(), view);
             int maxY = Math.max(0,
                     view.getHeight() - viewport.getExtentSize().height);
-            int y = Math.max(0, Math.min(pt.y, maxY));
-            viewport.setViewPosition(new Point(viewport.getViewPosition().x, y));
+            int y = Math.max(0, Math.min(pt.y + (scroll == null ? 0 : scroll.y), maxY));
+            int x = scroll == null ? viewport.getViewPosition().x : scroll.x;
+            viewport.setViewPosition(new Point(x, y));
         } else if (parent instanceof JComponent jcParent) {
             jcParent.scrollRectToVisible(component.getBounds());
         } else {

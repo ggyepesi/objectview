@@ -264,6 +264,8 @@ public class Card extends JPanel implements RenderedInstanceHost {
 
     @Override public RenderContext renderedInstanceContext() { return renderContext; }
 
+    @Override public String renderedSectionType() { return declaredRootType; }
+
     @Override public FieldPath renderedInstancePath() { return path; }
 
     @Override public String renderedInstanceCaption() { return getTitle(); }
