@@ -148,7 +148,10 @@ public class ReferenceRow extends TextRow {
                         String externalUrl) {
         super(fieldName,
                 fieldPath == null ? FieldPath.ROOT : fieldPath,
-                caption == null ? "" : caption);
+                navigate && displayFieldName != null && renderContext != null
+                        && caption instanceof String && (externalUrl == null || externalUrl.isBlank())
+                        ? renderContext.referenceCaption(target, caption)
+                        : caption == null ? "" : caption);
         Card.RenderStats.referenceRows++;
 
         this.target = target;

@@ -182,7 +182,7 @@ public final class RenderExecutor {
                     captionUrl = linked.url();
                 } else {
                     caption = value instanceof Viewable named ? named.getDisplayName() : String.valueOf(value);
-                    captionUrl = valueLinker.apply(value);
+                    captionUrl = target.navigationOnly() ? null : valueLinker.apply(value);
                 }
             }
         }

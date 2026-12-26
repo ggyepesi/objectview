@@ -685,6 +685,8 @@ public class RenderContext {
         /** Whether the host already knows this link has a target. A link it knows has
          *  none renders as text from the start rather than after a click. */
         default boolean available(Viewable target) { return true; }
+        /** The caption of the loaded card this link opens, if known. */
+        default String caption(Viewable target) { return null; }
     }
 
     private ReferenceOpener referenceOpener;
@@ -692,6 +694,12 @@ public class RenderContext {
 
     public void setReferenceOpener(ReferenceOpener opener) {
         referenceOpener = opener;
+    }
+
+    Object referenceCaption(Viewable target, Object fallback) {
+        if (target == null || !target.navigationOnly() || referenceOpener == null) return fallback;
+        String caption = referenceOpener.caption(target);
+        return caption == null || caption.isBlank() ? fallback : caption;
     }
 
     boolean referenceUnavailable(Viewable target) {
