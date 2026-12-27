@@ -415,13 +415,13 @@ public class RenderContext {
         }
     }
 
-    /** Captures the viewport now, with an optional lookup for a rebuilt instance view. */
+    /** Captures the originating card and viewport, with an optional lookup for a rebuilt instance view. */
     public static ReturnPoint captureReturnPoint(Component origin, Supplier<RenderContext> currentContext) {
         if (origin == null) return null;
         JViewport viewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, origin);
         Component anchor = viewport == null ? origin : viewport;
         Point position = viewport == null ? null : viewport.getViewPosition();
-        SourceCard source = currentContext == null ? null : SourceCard.capture(origin, viewport, position);
+        SourceCard source = SourceCard.capture(origin, viewport, position);
         return new NavMark(origin, viewport, position, rootOf(anchor), TabLocation.enclosingTabs(anchor),
                 source, currentContext);
     }
@@ -467,16 +467,21 @@ public class RenderContext {
 
         @Override public boolean restore() {
             if (!live()) {
-                RenderContext current = source == null ? null : currentContext.get();
+                RenderContext current = source == null || currentContext == null ? null : currentContext.get();
                 return current != null && current.focus(source.instance(), source.sectionType(), null, source.scroll());
             }
             List<TabLocation> location = returnTabs();
             if (viewport == null && location.isEmpty() && !origin.isShowing()) return false;
             location.forEach(TabLocation::reveal);
-            if (viewport != null) viewport.setViewPosition(position);
+            if (viewport != null && !restoreVirtualCard()) viewport.setViewPosition(position);
             activateHost(anchor());
             if (origin.isShowing()) origin.requestFocusInWindow();
             return true;
+        }
+
+        private boolean restoreVirtualCard() {
+            return source != null && viewport.getView() instanceof VirtualizedCardList list
+                    && list.navigateTo(source.instance(), source.scroll()) != null;
         }
 
         @Override public String caption() {

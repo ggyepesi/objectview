@@ -200,6 +200,43 @@ class RenderContextIdentityNavigationTest {
         EdtTests.onEdt(() -> verifyOffset.get().run());
     }
 
+    @Test void backKeepsTheOffsetWithinTheOriginalCardWhenEarlierRowsChangeHeight() {
+        var verifyOffset = new AtomicReference<Runnable>();
+        EdtTests.onEdt(() -> {
+            var items = IntStream.range(0, 100)
+                    .mapToObj(index -> new Item("Country", "Q" + index, "Country " + index)).toList();
+            var source = items.get(80);
+            var target = items.get(20);
+            var context = new RenderContext(items);
+            var list = new VirtualizedCardList(item -> {
+                var card = Card.inSection(item, ViewConfig.leaf(), context, "Country", false);
+                card.setPreferredSize(new Dimension(240, 180));
+                return card;
+            });
+            context.addTopLevelResolver(item -> list.buildIfNeeded((Item) item));
+            var scroll = new JScrollPane();
+            list.install(scroll);
+            var viewport = scroll.getViewport();
+            viewport.setSize(240, 120);
+            list.setItems(List.copyOf(items));
+            var sourceCard = list.navigateTo(source, new Point(0, 40));
+
+            assertTrue(context.focusTopLevel(target, sourceCard));
+            assertNull(sourceCard.getParent(), "following the link recycles the source card");
+            list.builtCard(target).setPreferredSize(new Dimension(240, 400));
+            list.remeasureCard(target);
+
+            assertTrue(context.back());
+            verifyOffset.set(() -> {
+                var restored = list.builtCard(source);
+                assertNotNull(restored);
+                assertEquals(restored.getY() + 40, viewport.getViewPosition().y);
+            });
+            verifyOffset.get().run();
+        });
+        EdtTests.onEdt(() -> verifyOffset.get().run());
+    }
+
     @Test void backRestoresTheOpenReaderAndFallsBackToTheStoryWhenItWasClosed() {
         EdtTests.onEdt(() -> {
             var story = new Item("Story", "1", "Odin at the well");

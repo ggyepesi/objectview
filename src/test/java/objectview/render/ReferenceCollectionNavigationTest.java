@@ -1,5 +1,6 @@
 package objectview.render;
 
+import objectview.EdtTests;
 import objectview.Viewable;
 import objectview.ViewableAdapter;
 import objectview.field.FieldPath;
@@ -7,7 +8,9 @@ import objectview.field.LinkedTextSequence;
 import objectview.viewconfig.ViewConfig;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.UIManager;
 import java.awt.Component;
+import java.awt.Font;
 import java.awt.Point;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,6 +19,26 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 /** A collection reference has independent navigation and disclosure hit targets. */
 class ReferenceCollectionNavigationTest {
+
+    @Test void aMapKeyThatFitsOnOneLineDoesNotReserveAnEmptySecondLine() {
+        EdtTests.onEdt(() -> {
+            var oldFont = UIManager.getFont("Label.font");
+            UIManager.put("Label.font", new Font(Font.MONOSPACED, Font.PLAIN, 14));
+            try {
+                var country = new ViewableAdapter() {
+                    @Override public String getIdentifier() { return "Q148"; }
+                    @Override public String getDisplayName() { return "People's Republic of China"; }
+                };
+                var row = new ReferenceRow("", FieldPath.of("waterNeighbours"), country,
+                        new RenderContext(), null, country.getDisplayName(), false, true);
+                var naturalSize = row.getPreferredSize();
+                row.setSize(420, naturalSize.height);
+                assertEquals(row.getPreferredSize().height, naturalSize.height);
+            } finally {
+                UIManager.put("Label.font", oldFont);
+            }
+        });
+    }
 
     @Test void theCaptionNavigatesWhileTheTriangleControlsTheInlineProjection() {
         Viewable moon = new ViewableAdapter() {

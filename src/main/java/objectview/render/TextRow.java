@@ -596,33 +596,30 @@ public class TextRow extends JComponent implements TextSelectable {
         return base;
     }
 
+    private int valueStart(String prefix, FontMetrics fieldMetrics) {
+        return PAD_X + leadingGlyphWidth()
+                + (prefix.isEmpty() ? 0 : fieldMetrics.stringWidth(prefix) + GAP);
+    }
+
     @Override
     public Dimension getPreferredSize() {
         FontMetrics fmField = getFontMetrics(fieldFont());
         FontMetrics fmValue = getFontMetrics(valueFont());
 
         String prefix = fieldName.isEmpty() ? "" : fieldName + ":";
-        int prefixWidth = fmField.stringWidth(prefix);
-        int lead = leadingGlyphWidth();
+        int valueX = valueStart(prefix, fmField);
 
         int longest = 0;
         for (String line : lines) {
             longest = Math.max(longest, fmValue.stringWidth(line));
         }
 
-        int naturalWidth = PAD_X
-                + lead
-                + prefixWidth
-                + (prefix.isEmpty() ? 0 : GAP)
-                + longest
-                + PAD_X;
+        int naturalWidth = valueX + longest + PAD_X;
 
         int prefWidth = Math.max(160, Math.min(MAX_PREF_WIDTH, naturalWidth));
 
         int layoutWidth = getWidth() > 0 ? getWidth() : prefWidth;
-        int valueWidth = Math.max(
-                80,
-                layoutWidth - PAD_X - lead - prefixWidth - GAP - PAD_X);
+        int valueWidth = Math.max(80, layoutWidth - valueX - PAD_X);
 
         List<String> wrapped = wrappedLines(fmValue, valueWidth);
         int height = PAD_Y * 2 + wrapped.size() * fmValue.getHeight();
@@ -714,9 +711,7 @@ public class TextRow extends JComponent implements TextSelectable {
         FontMetrics fmValue = getFontMetrics(valueFont());
 
         String prefix = fieldName.isEmpty() ? "" : fieldName + ":";
-        int prefixWidth = fmField.stringWidth(prefix);
-        int valueX = PAD_X + leadingGlyphWidth()
-                + (prefix.isEmpty() ? 0 : prefixWidth + GAP);
+        int valueX = valueStart(prefix, fmField);
         int valueWidth = Math.max(80, width - valueX - PAD_X);
 
         List<PaintLine> out = new ArrayList<>();
