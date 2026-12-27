@@ -18,10 +18,13 @@ import java.util.concurrent.ExecutionException;
 
 import javax.imageio.ImageIO;
 import javax.swing.JFrame;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JTextArea;
 import javax.swing.SwingWorker;
 
+import objectview.utils.BrowserLauncher;
 import objectview.utils.swing.CachedImage;
 import objectview.utils.TitleUtils;
 import objectview.Viewable;
@@ -200,6 +203,7 @@ public class ImagePane extends JPanel
         this.title = title;
         this.viewable = viewable;
         this.cachedImage = cachedImage;
+        setComponentPopupMenu(originalImageMenu());
         this.imageKind = imageKind == null ? ImageKind.THUMB : imageKind;
         this.loadPolicy = loadPolicy == null ? LoadPolicy.IMMEDIATE : loadPolicy;
 
@@ -246,6 +250,15 @@ public class ImagePane extends JPanel
     }
     @Override public boolean mediaSvg() {
         return cachedImage != null && cachedImage.isSvg();
+    }
+
+    private JPopupMenu originalImageMenu() {
+        if (cachedImage == null || !cachedImage.usesPreview()) return null;
+        var menu = new JPopupMenu();
+        var original = new JMenuItem("Open original image");
+        original.addActionListener(event -> BrowserLauncher.open(mediaUrl()));
+        menu.add(original);
+        return menu;
     }
 
     /** Renders the (possibly SVG) image to PNG bytes for headless consumers. */
@@ -524,6 +537,7 @@ public class ImagePane extends JPanel
                     ImageKind.FULL,
                     LoadPolicy.IMMEDIATE);
             pane.dragEnabled = addListeners;
+            if (addListeners) pane.setComponentPopupMenu(originalImageMenu());
             // A still-loading image reports width/height -1; a zero/negative
             // preferred size collapses the frame to nothing. Fall back to a sane
             // default so the enlarged view is never empty.

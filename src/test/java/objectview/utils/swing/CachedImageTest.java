@@ -11,9 +11,32 @@ import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CachedImageTest {
+    @Test void aProvidedPreviewSuppliesBothSizesWithoutReadingTheOriginal(@TempDir Path temp) throws Exception {
+        var original = temp.resolve("unreadable-original.jpg").toUri().toString();
+        var preview = temp.resolve("preview.png");
+        ImageIO.write(new BufferedImage(300, 500, BufferedImage.TYPE_INT_RGB), "png", preview.toFile());
+        var image = new CachedImage("Photo", original, false, preview.toUri().toString());
+
+        assertEquals(150, image.getThumbImage().getHeight(null));
+        Files.delete(preview);
+        assertEquals(400, image.getFullImage().getHeight(null));
+        assertEquals(original, image.sourceUrl());
+    }
+
+    @Test void aMissingPreviewDoesNotDownloadItsOriginal(@TempDir Path temp) throws Exception {
+        var original = temp.resolve("original.png");
+        ImageIO.write(new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB), "png", original.toFile());
+        var preview = temp.resolve("missing-preview.png");
+        var image = new CachedImage("Photo", original.toUri().toString(), false, preview.toUri().toString());
+
+        assertThrows(java.io.FileNotFoundException.class, image::getThumbImage);
+        assertEquals(original.toUri().toString(), image.sourceUrl());
+    }
+
     @Test void unsupportedSvgUsesOnePreviewForBothSizesAndKeepsTheOriginalReference(@TempDir Path temp)
             throws Exception {
         var svg = Files.writeString(temp.resolve("map.svg"), "<svg/>");

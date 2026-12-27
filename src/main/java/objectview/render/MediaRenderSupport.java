@@ -1,6 +1,7 @@
 package objectview.render;
 
 import objectview.media.ImagePane;
+import objectview.media.ImagePreviewProvider;
 import objectview.media.MediaValue;
 import objectview.utils.swing.CachedImage;
 
@@ -53,7 +54,8 @@ public final class MediaRenderSupport {
         var reference = images.get(source);
         var image = reference == null ? null : reference.get();
         if (image == null) {
-            image = new CachedImage(media.mediaLabel(), source.url(), source.svg());
+            image = new CachedImage(media.mediaLabel(), source.url(), source.svg(),
+                    ImagePreviewProvider.forSource(source.url()));
             images.put(source, new CachedImageReference(source, image));
         }
         return image;

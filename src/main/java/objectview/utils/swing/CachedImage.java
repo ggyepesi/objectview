@@ -26,12 +26,13 @@ public class CachedImage {
 
     private final String filename;
     private final String url;
+    private final String previewUrl;
     private boolean svg;
     private final String forDebug;
 
     private boolean bytesLoaded;
     private byte[] imageBuf;
-    private boolean rasterFallbackLoaded;
+    private boolean rasterPreviewLoaded;
     private Image full;
     private volatile Image thumb;
 
@@ -39,15 +40,21 @@ public class CachedImage {
     private int fullImageHeight = -1;
 
     public CachedImage(String filename, String url, boolean svg) {
+        this(filename, url, svg, "");
+    }
+
+    public CachedImage(String filename, String url, boolean svg, String previewUrl) {
         this.filename = filename;
         this.url = url;
         this.svg = svg;
+        this.previewUrl = previewUrl == null ? "" : previewUrl;
         this.forDebug = filename + ", " + (url != null && url.startsWith("data:") ? "embedded image" : url);
     }
 
     public CachedImage(Image full) {
         this.filename = null;
         this.url = null;
+        this.previewUrl = "";
         this.svg = false;
         this.full = toBufferedImage(full);
         this.bytesLoaded = true;
@@ -104,8 +111,13 @@ public class CachedImage {
             return;
         }
 
-        readToImageBuf(loadableSource());
+        readToImageBuf(usesPreview() ? previewUrl : loadableSource());
+        rasterPreviewLoaded = usesPreview();
         bytesLoaded = true;
+    }
+
+    public boolean usesPreview() {
+        return !previewUrl.isBlank();
     }
 
     private String loadableSource() {
@@ -150,7 +162,7 @@ public class CachedImage {
     protected void setImageBuf(byte[] imageBuf) {
         this.imageBuf = imageBuf;
         this.bytesLoaded = true;
-        this.rasterFallbackLoaded = false;
+        this.rasterPreviewLoaded = false;
         this.full = null;
         this.thumb = null;
     }
@@ -208,7 +220,7 @@ public class CachedImage {
     }
 
     private BufferedImage decode(boolean jpeg) throws Exception {
-        if (!svg || rasterFallbackLoaded) return decodeRaster(imageBuf);
+        if (!svg || rasterPreviewLoaded) return decodeRaster(imageBuf);
 
         SvgRasterizer rasterizer = SvgRasterizer.active();
         try {
@@ -228,7 +240,7 @@ public class CachedImage {
                 byte[] raster = in.readAllBytes();
                 BufferedImage decoded = decodeRaster(raster);
                 imageBuf = raster;
-                rasterFallbackLoaded = true;
+                rasterPreviewLoaded = true;
                 log.info("Using a raster preview for {}", forDebug);
                 return decoded;
             } catch (Exception previewFailure) {
