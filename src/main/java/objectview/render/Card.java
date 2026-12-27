@@ -1773,6 +1773,8 @@ public class Card extends JPanel implements RenderedInstanceHost {
 
     private JComponent maybeDecoratedReference(
             JComponent row, Viewable target, boolean decorateIdentity) {
+        String help = target.hoverText();
+        if (help != null && !help.isBlank()) row.setToolTipText(help);
         return decorateIdentity ? decoratedReference(row, target) : row;
     }
 

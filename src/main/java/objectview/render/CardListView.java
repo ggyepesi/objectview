@@ -603,10 +603,19 @@ public class CardListView {
             }
         });
         frame.setLayout(new BorderLayout(6, 6));
-        frame.setSize(1200, 700);
-        frame.setLocationRelativeTo(null);
         frame.setResizable(true);
         layOutContent(title);
+        if (showsRawImages()) {
+            frame.pack();
+            GraphicsConfiguration screen = frame.getGraphicsConfiguration();
+            Rectangle bounds = screen.getBounds();
+            Insets reserved = frame.getToolkit().getScreenInsets(screen);
+            frame.setSize(Math.min(frame.getWidth(), bounds.width - reserved.left - reserved.right),
+                    Math.min(frame.getHeight(), bounds.height - reserved.top - reserved.bottom));
+        } else {
+            frame.setSize(1200, 700);
+        }
+        frame.setLocationRelativeTo(null);
     }
 
     /**

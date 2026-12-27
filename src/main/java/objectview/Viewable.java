@@ -35,6 +35,9 @@ public interface Viewable {
      */
     default String getReferenceLabel() { return getName(); }
 
+    /** Optional explanation shown when hovering over this value's chip. */
+    default String hoverText() { return null; }
+
     /** The type/dataset name this object is addressed and grouped by. Defaults to the
      *  Java class's simple name; dynamic objects override it with their domain name. */
     default String typeName() { return getClass().getSimpleName(); }
