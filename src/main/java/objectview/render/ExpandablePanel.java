@@ -12,6 +12,7 @@ public class ExpandablePanel extends JPanel {
     private final Supplier<JComponent> collapsedHeaderSupplier;
     private final Supplier<JComponent> expandedHeaderSupplier;
     private final Supplier<JComponent> bodySupplier;
+    private final boolean bodyFillsHeight;
 
     private boolean expanded;
     private JComponent header;
@@ -23,13 +24,22 @@ public class ExpandablePanel extends JPanel {
             Supplier<JComponent> collapsedHeaderSupplier,
             Supplier<JComponent> expandedHeaderSupplier,
             Supplier<JComponent> bodySupplier) {
+        this(initiallyExpanded, collapsedHeaderSupplier, expandedHeaderSupplier, bodySupplier, false);
+    }
 
+    public ExpandablePanel(
+            boolean initiallyExpanded,
+            Supplier<JComponent> collapsedHeaderSupplier,
+            Supplier<JComponent> expandedHeaderSupplier,
+            Supplier<JComponent> bodySupplier,
+            boolean bodyFillsHeight) {
         super(new GridBagLayout());
 
         this.expanded = initiallyExpanded;
         this.collapsedHeaderSupplier = collapsedHeaderSupplier;
         this.expandedHeaderSupplier = expandedHeaderSupplier;
         this.bodySupplier = bodySupplier;
+        this.bodyFillsHeight = bodyFillsHeight;
 
         setOpaque(false);
         rebuildLocal();
@@ -95,9 +105,9 @@ public class ExpandablePanel extends JPanel {
             if (body != null) {
                 add(body, GridBagUtils.weighted(
                         0, 1,
-                        1.0, 0.0,
+                        1.0, bodyFillsHeight ? 1.0 : 0.0,
                         GridBagConstraints.NORTHWEST,
-                        GridBagConstraints.HORIZONTAL,
+                        bodyFillsHeight ? GridBagConstraints.BOTH : GridBagConstraints.HORIZONTAL,
                         new Insets(0, 16, 4, 0)));
             }
         } else {

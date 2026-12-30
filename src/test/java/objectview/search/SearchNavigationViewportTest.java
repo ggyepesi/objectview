@@ -22,6 +22,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Replacing a broad search must not leave a narrower result above the old viewport. */
 class SearchNavigationViewportTest {
 
+    @Test void expandedSearchNavigationUsesTheSpaceAvailableInAShortCardView() {
+        EdtTests.onEdt(() -> {
+            ManyFields sample = new ManyFields();
+            SearchableView view = SearchableView.builder(List.of(sample)).sample(sample).build();
+            view.search().runCoordinatedSearch("laoc");
+            view.setSize(700, 360);
+            layoutTree(view);
+
+            JViewport viewport = resultScroll(view.search()).getViewport();
+            Component row = ((Container) viewport.getView()).getComponent(0);
+            assertTrue(viewport.getExtentSize().height >= 2 * row.getPreferredSize().height,
+                    () -> "A short card view should allow several navigation rows. Viewport height: "
+                            + viewport.getExtentSize().height + ", row height: " + row.getPreferredSize().height);
+            assertTrue(view.search().getHeight() <= view.getHeight() / 2,
+                    "the search controls must still leave at least half the view for the cards");
+        });
+    }
+
     @Test void firstResultPublishedBeforeLayoutIsVisibleAfterLayout() {
         EdtTests.onEdt(() -> {
             ManyFields laocoon = new ManyFields();

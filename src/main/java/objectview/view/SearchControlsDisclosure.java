@@ -31,7 +31,8 @@ public final class SearchControlsDisclosure extends JPanel {
                 initiallyExpanded,
                 () -> header(false),
                 () -> header(true),
-                () -> controls);
+                () -> controls,
+                true);
         add(expandable, BorderLayout.CENTER);
     }
 
