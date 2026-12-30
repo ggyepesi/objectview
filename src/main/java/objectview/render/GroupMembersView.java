@@ -37,6 +37,7 @@ public final class GroupMembersView extends JPanel {
     private final List<Runnable> detachNavigation = new ArrayList<>();
     private boolean disposed;
     private Consumer<ViewableGroup<?>> selectionHandler = ignored -> {};
+    private Function<Viewable, JComponent> recordCardComponent = ignored -> null;
     private String memberClassCaption;
     private boolean groupScope;
     /** The group whose member component is installed now. This is deliberately
@@ -166,7 +167,13 @@ public final class GroupMembersView extends JPanel {
         Function<Object, JComponent> resolver = target -> {
             ViewableGroup<?> group = entities.get(target);
             if (group == null) return null;
-            if (memberPane) return shownGroup == group ? members : null;
+            if (memberPane) {
+                if (shownGroup != group) return null;
+                if (forest && target == group.recordCard()) {
+                    return recordCardComponent.apply(group.recordCard());
+                }
+                return members;
+            }
             return groups.groupDetailsComponent(group);
         };
         context.addTopLevelResolver(resolver);
@@ -183,7 +190,9 @@ public final class GroupMembersView extends JPanel {
     private static void addGroupEntity(ViewableGroup<?> group,
             Map<Viewable, ViewableGroup<?>> entities, boolean forest) {
         Viewable target = group.groupCardTarget();
-        if (target != null) entities.putIfAbsent(forest ? group : target, group);
+        if (target == null) return;
+        var record = forest ? group.recordCard() : null;
+        entities.putIfAbsent(record != null ? record : forest ? group : target, group);
     }
 
     private void revealMemberGroup(Viewable member, ViewableGroup<?> owner) {
@@ -207,6 +216,10 @@ public final class GroupMembersView extends JPanel {
     }
 
     public GroupTreeView groups() { return groups; }
+
+    void setRecordCardComponent(Function<Viewable, JComponent> component) {
+        recordCardComponent = component;
+    }
 
     void showMembersOnly() {
         split.remove(members);

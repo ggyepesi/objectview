@@ -30,6 +30,7 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
     private final GroupTreeView treeView;
     private final GroupList members;
     private final GroupList children;
+    private final GroupList recordCard;
     private final GroupTabs groupTabs;
     private final boolean forest;
     private final boolean membersOnly;
@@ -133,6 +134,7 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
         members.config = memberConfig;
         children = new GroupList(groupTabs == null ? null : groupTabs.childSample(),
                 groupTabs == null ? null : groupTabs.childFields(), List.of(), null);
+        recordCard = new GroupList(null, null, List.of(), null);
         tabs.setName("objectview.group.tabs");
         if (fieldSchemas != null) renderContext.setFieldSchemaResolver(fieldSchemas);
         if (typeSchemas != null) renderContext.setTypeSchemaResolver(typeSchemas);
@@ -140,10 +142,12 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
         renderContext.onRootsStartFoldedChanged(() -> {
             members.applyRootDisclosure(renderContext.rootsStartFolded());
             children.applyRootDisclosure(renderContext.rootsStartFolded());
+            recordCard.applyRootDisclosure(renderContext.rootsStartFolded());
         });
         groupMembersView = new GroupMembersView(
                 rootGroup, group -> groupContent(group, renderContext),
                 JSplitPane.HORIZONTAL_SPLIT, false, 0.3, true, renderContext, groupTabs != null, forest, true);
+        groupMembersView.setRecordCardComponent(this::recordCardComponent);
         treeView = groupMembersView.groups();
         if (membersOnly) {
             groupMembersView.showMembersOnly();
@@ -170,21 +174,37 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
         Component selected = tabs.getSelectedComponent();
         boolean childrenSelected = selected == children.tabContent;
         boolean membersSelected = selected == members.tabContent;
+        boolean hadCard = recordCard.tabContent != null;
+        boolean cardSelected = hadCard && selected == recordCard.tabContent;
+        Viewable record = forest && group != null ? group.recordCard() : null;
         updatingGroupTabs = true;
         try {
+            if (record == null) recordCard.removeTab();
+            int childPosition = groupTabs == null ? tabs.indexOfComponent(members.tabContent) + 1
+                    : recordCard.tabContent == null ? 0 : 1;
             if (childGroups.isEmpty()) children.removeTab();
             else children.showInTab(groupTabs == null ? "Children" : groupTabs.childTitle(),
-                    childGroups, renderContext, "This group has no child groups.", null);
+                    childGroups, renderContext, "This group has no child groups.", null, childPosition);
             members.showInTab(groupTabs == null ? "Members" : groupTabs.memberTitle(), directMembers, renderContext,
-                    "This group has no members.", group);
-            if (!childGroups.isEmpty() && (childrenSelected || membersSelected && directMembers.isEmpty())) {
+                    "This group has no members.", group, 0);
+            if (record != null) {
+                recordCard.showInTab("Card", List.of(record), renderContext, "", null, 0);
+            }
+            if (record != null && (!hadCard || cardSelected)) tabs.setSelectedComponent(recordCard.tabContent);
+            else if (!childGroups.isEmpty() && (childrenSelected || membersSelected && directMembers.isEmpty())) {
                 tabs.setSelectedComponent(children.tabContent);
-            } else if (membersSelected || childrenSelected) tabs.setSelectedComponent(members.tabContent);
+            } else if (membersSelected || childrenSelected || cardSelected) tabs.setSelectedComponent(members.tabContent);
         } finally {
             updatingGroupTabs = false;
         }
         publishSearch();
         return tabs;
+    }
+
+    private JComponent recordCardComponent(Viewable target) {
+        if (recordCard.tabContent == null || recordCard.view == null) return null;
+        tabs.setSelectedComponent(recordCard.tabContent);
+        return recordCard.view.instanceComponent(target);
     }
 
     /** Shares the selected group's current instance browser with the surrounding search bar. */
@@ -196,7 +216,9 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
 
     private void publishSearch() {
         if (coordinatedSearch == null || updatingGroupTabs) return;
-        var view = !membersOnly && tabs.getSelectedComponent() == children.tabContent ? children.view : members.view;
+        var selected = tabs.getSelectedComponent();
+        var view = !membersOnly && selected == recordCard.tabContent ? recordCard.view
+                : !membersOnly && selected == children.tabContent ? children.view : members.view;
         coordinatedSearch.accept(view == null ? null : view.search());
     }
 
@@ -223,12 +245,12 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
         }
 
         void showInTab(String title, Collection<? extends Viewable> values,
-                RenderContext context, String emptyMessage, ViewableGroup<?> evidenceGroup) {
+                RenderContext context, String emptyMessage, ViewableGroup<?> evidenceGroup, int position) {
             detachTabMarker.run();
             int index = tabs.indexOfComponent(tabContent);
             JComponent content = GroupMembersView.withEvidence(evidenceGroup, context,
                     show(values, context, emptyMessage));
-            if (index < 0) tabs.insertTab(title, null, content, null, groupTabs == null ? 1 : 0);
+            if (index < 0) tabs.insertTab(title, null, content, null, position);
             else tabs.setComponentAt(index, content);
             tabContent = content;
             SearchTabMarker.mark(tabs, content, false);
@@ -260,13 +282,17 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
         JComponent show(Collection<? extends Viewable> values, RenderContext context, String emptyMessage) {
             clearView();
             if (values.isEmpty() && coordinatedSearch == null) return new JLabel("  " + emptyMessage);
-            view = SearchableView.builder(values).sample(sample).fieldTypes(fields)
+            boolean singleCard = this == recordCard;
+            Viewable shapeSample = singleCard ? values.iterator().next() : sample;
+            FieldTypeSource shapeFields = singleCard
+                    ? TypeShape.fieldTypes(context.shape(shapeSample, shapeSample.typeName())) : fields;
+            view = SearchableView.builder(values).sample(shapeSample).fieldTypes(shapeFields)
                     .declaredRootType(declaredRootType)
-                    .subtypeConfigs(subtypes).renderContext(context).columns(2)
+                    .subtypeConfigs(subtypes).renderContext(context).columns(singleCard ? 1 : 2)
                     .sectionName(searchName()).coordinated(coordinatedSearch != null)
                     .inlineControls(coordinatedSearch == null).emptyMessage(emptyMessage)
                     .hiddenFields(this == children ? childStructureFields(values) : Set.of())
-                    .linkedProjection(this == children || groupTabs != null || forest).mode(mode)
+                    .linkedProjection(!singleCard && (this == children || groupTabs != null || forest)).mode(mode)
                     .configState(config).controlsExpanded(searchExpanded).build();
             if (sorted || coordinatedSearch == null && !query.isBlank()) {
                 view.restoreInteraction(coordinatedSearch == null ? query : "", sorted);
@@ -287,6 +313,7 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
         private String searchName() {
             if (searchSectionName == null) return null;
             if (this == children) return searchSectionName + " children";
+            if (this == recordCard) return searchSectionName + " card";
             return searchSectionName.equals(memberClass) || memberClass == null || memberClass.isBlank()
                     ? searchSectionName : searchSectionName + " members";
         }
@@ -332,6 +359,7 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
             @Override public void windowClosed(java.awt.event.WindowEvent event) {
                 members.clearView();
                 children.clearView();
+                recordCard.clearView();
                 groupMembersView.dispose();
             }
         });

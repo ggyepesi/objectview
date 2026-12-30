@@ -54,6 +54,9 @@ public interface ViewableGroup<T extends Viewable> extends Viewable {
     /** Group-owned evidence fields shown alongside the members. */
     default Set<String> membershipEvidenceFields() { return Set.of(); }
 
+    /** The ordinary instance whose card belongs to this group node. */
+    default Viewable recordCard() { return null; }
+
     /** The target of a link that reveals this group in the outline. */
     default Viewable groupCardTarget() {
         Viewable entity = getKeyRef();
