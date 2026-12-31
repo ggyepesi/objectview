@@ -157,7 +157,7 @@ public interface TypeShape {
         FieldSchema effective = schema != null ? schema : FieldSet.carriedSchema(value);
         return effective == null ? new InstanceShape(value, byType)
                 : new SchemaTypeShape(effective, value.getClass(),
-                        !FieldSet.declaresItsFields(value), byType, value.typeName());
+                        FieldSet.declaresItsFields(value) ? null : FieldSet.of(value), byType, value.typeName());
     }
 
     /** The declared type {@code typeName}, from its schema (a domain's, else a runtime
@@ -167,7 +167,7 @@ public interface TypeShape {
         FieldSchema schema = byType == null ? null : byType.apply(typeName);
         if (schema == null) schema = RecordTypes.schema(typeName);
         return schema == null ? null
-                : new SchemaTypeShape(schema, null, false, byType, typeName);
+                : new SchemaTypeShape(schema, null, null, byType, typeName);
     }
 
     record SchemaShape(FieldTypeSource source, String typeName) implements TypeShape {
@@ -292,21 +292,22 @@ public interface TypeShape {
     }
 
     /**
-     * A schema's fields, with the role and link fields its Java class declares (for a
-     * dynamic value, whose other class fields are storage) and the contract fields when
-     * nothing carries DISPLAY. A field the schema declares nests into its target type's
-     * schema; a field only the class declares nests through the class.
+     * A schema's fields and the remaining contract fields. For a dynamic value,
+     * extra role and link fields come from its published field set.
      */
-    record SchemaTypeShape(FieldSchema schema, Class<?> declaring, boolean dynamic,
+    record SchemaTypeShape(FieldSchema schema, Class<?> declaring, FieldSet published,
                            Function<String, FieldSchema> byType, String typeName)
             implements TypeShape {
         @Override public List<FieldRef> fields() {
             List<FieldRef> out = new ArrayList<>(schema.fields());
-            if (declaring != null && Viewable.class.isAssignableFrom(declaring)) {
-                for (FieldRef field : classShape().fields()) {
-                    if (dynamic && !(field.link() || field.role() != FieldRole.NONE)) continue;
-                    out.add(field);
+            if (published != null) {
+                for (FieldRef field : published.fields()) {
+                    if ((field.link() || field.role() != FieldRole.NONE) && schema.field(field.name()) == null) {
+                        out.add(field);
+                    }
                 }
+            } else if (declaring != null && Viewable.class.isAssignableFrom(declaring)) {
+                out.addAll(classShape().fields());
             }
             return withContractFields(out);
         }
