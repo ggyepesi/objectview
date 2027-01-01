@@ -563,9 +563,7 @@ public class SearchPanel extends JPanel
                 new ViewConfigEditor(initialSearch.copy(), true, sample,
                         FieldTableContributor.REORDERABLE);
 
-        sortEditor =
-                new ViewConfigEditor(initialSort.copy(), true, sample,
-                        FieldTableContributor.REORDERABLE);
+        sortEditor = new SortConfigEditor(initialSort, sample, true);
 
         viewEditor =
                 new ViewConfigEditor(initialView.copy(), false, sample,
@@ -573,10 +571,8 @@ public class SearchPanel extends JPanel
         // View, search and sort inherit recursion (#368); a quiz key does not.
         viewEditor.setConnectedFieldSelection(true);
         searchEditor.setConnectedFieldSelection(true);
-        sortEditor.setConnectedFieldSelection(true);
         viewEditor.setInheritsRecursion(true);
         searchEditor.setInheritsRecursion(true);
-        sortEditor.setInheritsRecursion(true);
 
         // Do this BEFORE installClassBranches(): that method intentionally folds the
         // visible rows back into a concrete config, so those rows must already be the
@@ -617,7 +613,6 @@ public class SearchPanel extends JPanel
         // Search / sort over an image is meaningless — hide MEDIA fields there. The
         // VIEW editor keeps them, so a portrait / flag can be shown or hidden on cards.
         searchEditor.setHideMedia(true);
-        sortEditor.setHideMedia(true);
         sortEditor.setChangeListener(this::sortConfigurationChanged);
 
         debounceTimer =
