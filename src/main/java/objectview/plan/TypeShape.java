@@ -319,9 +319,8 @@ public interface TypeShape {
 
         @Override public TypeShape nestedValue(FieldRef field) {
             if (field == null) return null;
-            if (schema.field(field.name()) != null) {
-                return TypeShape.ofType(field.targetType(), byType);
-            }
+            TypeShape target = TypeShape.ofType(field.targetType(), byType);
+            if (target != null || schema.field(field.name()) != null) return target;
             return declaring == null ? null : classShape().nested(field);
         }
 

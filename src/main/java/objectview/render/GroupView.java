@@ -285,7 +285,7 @@ public class GroupView extends JPanel implements CoordinatedSearchSection {
             boolean singleCard = this == recordCard;
             Viewable shapeSample = singleCard ? values.iterator().next() : sample;
             FieldTypeSource shapeFields = singleCard
-                    ? TypeShape.fieldTypes(context.shape(shapeSample, shapeSample.typeName())) : fields;
+                    ? TypeShape.fieldTypes(context.shape(shapeSample)) : fields;
             view = SearchableView.builder(values).sample(shapeSample).fieldTypes(shapeFields)
                     .declaredRootType(declaredRootType)
                     .subtypeConfigs(subtypes).renderContext(context).columns(singleCard ? 1 : 2)
