@@ -402,6 +402,30 @@ class NestedFieldSelectionTest {
         });
     }
 
+    /**
+     * A union source path such as {@code highestPeak.elevation} names a value under a
+     * single reference. The union picker reused the View editor, where a reference has
+     * nothing under it, so opening the field and saving cut the path to
+     * {@code highestPeak}. A value-path picker opens the reference; View keeps it terminal.
+     */
+    @Test void aValuePathPickerKeepsAFieldChosenUnderAScalarReference() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ViewConfig config = ViewConfig.leaf();
+            ViewConfig child = ViewConfig.leaf();
+            child.addField("kept", ViewConfig.leaf());
+            config.addField("child", child);
+            ViewConfigEditor editor = new ViewConfigEditor(config, true, new References());
+            editor.setPathsThroughReferences(true);
+            JTable table = findTable(editor);
+
+            assertEquals("▸", table.getValueAt(rowContaining(table, "child"), 0),
+                    "the reference opens so a field under it can be picked");
+            assertEquals(java.util.List.of(FieldPath.parse("child"), FieldPath.parse("child.kept")),
+                    editor.selectedFieldPaths().stream()
+                            .filter(path -> path.segments().get(0).equals("child")).toList());
+        });
+    }
+
     @Test void aRecursiveCollectionExposesItsNextConfigurableOccurrence()
             throws Exception {
         SwingUtilities.invokeAndWait(() -> {

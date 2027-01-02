@@ -730,6 +730,20 @@ public class ViewConfigEditor extends JPanel {
         rebuildRows(false);
     }
 
+    /**
+     * Makes this a value-path picker: a scalar reference opens like an object, so a
+     * field under it can be picked. Search, Sort and View keep a reference as one
+     * terminal navigation value; a path that names values to read, such as a union
+     * source {@code highestPeak.elevation}, continues through it.
+     */
+    public void setPathsThroughReferences(boolean through) {
+        if (pathsThroughReferences == through) return;
+        pathsThroughReferences = through;
+        referenceRows.clear();
+        sourceConfig = literal(enteredConfig == null ? sourceConfig : enteredConfig);
+        rebuildRows(false);
+    }
+
     /** Whether this level's field is selected in the effective config passed to its
      *  row source. Nested defaults are decided once by {@link #childContext}; asking
      *  the root config again here used to turn an implicitly selected reference into
@@ -2340,6 +2354,7 @@ public class ViewConfigEditor extends JPanel {
 
     static final String REFERENCE_NOTE = "reference · a link where it has its own card";
     private final Map<FieldPath, Boolean> referenceRows = new java.util.HashMap<>();
+    private boolean pathsThroughReferences;
     private objectview.plan.TypeShape rootShape;
     private boolean rootShapeKnown;
 
@@ -2348,7 +2363,7 @@ public class ViewConfigEditor extends JPanel {
      *  shape the editor's config is written against. Asked for every row while the tree
      *  is built and every time a cell paints, so it is answered once per rebuild. */
     private boolean isReference(FieldPath path) {
-        if (path == null || path.isRoot()) return false;
+        if (path == null || path.isRoot() || pathsThroughReferences) return false;
         return referenceRows.computeIfAbsent(path, this::readsAsReference);
     }
 
